@@ -136,6 +136,12 @@ languages:
 #   Only `title`, `awarder`, and `date` are required.
 #   Begin multi-line `summary` with YAML's `|` or `|2-` multi-line prefix and indent 2 spaces below.
 awards:
+  - title: Excellent Academic Presentation Award
+    date: '2026-12-08'
+    date_start: '2026-12-08'
+    awarder: 12th National GIS PhD Forum, China
+    summary: |
+      Awarded for the talk "The Hidden 3D Cost of Urban Travel" at the 12th National GIS PhD Forum, held at Nanjing Normal University.
   - title: President Scholarship
     date: '2026-01-01'
     date_start: '2026-01-01'
@@ -162,6 +168,12 @@ awards:
 #   Optional: `location`, `type` (small tag, e.g. "Oral", "Poster", "3MT talk"),
 #   `title` (talk title), `url` (link to slides, abstract or a news post).
 presentations:
+  - event: 12th National GIS PhD Forum
+    location: Nanjing, China
+    date: '2026-12-08'
+    type: Oral
+    title: The hidden 3D cost of urban travel
+    url: /post/2026-gis-phd-forum/
   - event: 4th International Conference on Urban Science and Intelligence
     location: Guangzhou, China
     date: '2026-08-01'

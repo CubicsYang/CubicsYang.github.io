@@ -11,7 +11,6 @@ sections:
     content:
       username: admin
       eyebrow: About me
-      headline: 'Measuring the third dimension: of cities, and of the land beneath them.'
       button:
         text: Download CV
         url: /uploads/resume.pdf

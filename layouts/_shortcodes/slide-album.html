@@ -1,0 +1,114 @@
+{{/*
+  Slide album: a picture-book view of selected talk slides, with a click-to-enlarge viewer.
+
+  Usage in a page bundle:  {{< slide-album >}}
+  Reads `album:` from the page front matter:
+    album:
+      - file: slides/slide-02.jpg   # page resource
+        section: Part 1 · ...       # optional; starts a new chapter heading when it changes
+        title: Short title
+        caption: One-line explanation
+        page: 2                     # optional original slide number
+*/}}
+{{- $page := .Page -}}
+{{- $items := $page.Params.album -}}
+{{- $id := printf "album-%d" .Ordinal -}}
+<style>
+  .slide-album { --sa-border: rgba(15, 23, 42, 0.10); --sa-muted: #64748b; --sa-accent: #c8102e; --sa-card: #fff; margin: 2.5rem 0; }
+  .dark .slide-album { --sa-border: rgba(226, 232, 240, 0.14); --sa-muted: #94a3b8; --sa-accent: #f87171; --sa-card: #1e293b; }
+  .slide-album__chapter { display: flex; align-items: baseline; gap: 0.75rem; margin: 2.25rem 0 1rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--sa-border); }
+  .slide-album__chapter:first-child { margin-top: 0; }
+  .slide-album__chapter span { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--sa-accent); }
+  .slide-album__chapter strong { font-size: 1.05rem; }
+  .slide-album__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 1.25rem; }
+  /* Odd-sized chapter: its first slide spans the full width, so the grid has no gap. */
+  .slide-album__grid > .slide-album__item:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+  @media (max-width: 640px) { .slide-album__grid { grid-template-columns: 1fr; } }
+  .slide-album__item { margin: 0; }
+  .slide-album__btn { display: block; width: 100%; padding: 0; border: 1px solid var(--sa-border); border-radius: 0.5rem; overflow: hidden; background: var(--sa-card); cursor: zoom-in; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06); transition: transform 0.2s ease, box-shadow 0.2s ease; }
+  .slide-album__btn:hover, .slide-album__btn:focus-visible { transform: translateY(-2px); box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.35); }
+  .slide-album__btn:focus-visible { outline: 2px solid var(--sa-accent); outline-offset: 2px; }
+  .slide-album__btn img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; margin: 0 !important; }
+  .slide-album__item figcaption { margin-top: 0.6rem; font-size: 0.9rem; line-height: 1.45; color: var(--sa-muted); }
+  .slide-album__item figcaption b { display: block; color: #0f172a; font-weight: 600; }
+  .dark .slide-album__item figcaption b { color: #e2e8f0; }
+  .slide-album__num { font-variant-numeric: tabular-nums; color: var(--sa-accent); font-weight: 600; margin-right: 0.35rem; }
+
+  .slide-album__viewer { position: fixed; inset: 0; margin: auto; height: fit-content; width: min(96vw, 1400px); max-width: none; max-height: 96vh; padding: 0; border: 0; background: transparent; overflow: visible; }
+  .slide-album__viewer::backdrop { background: rgba(2, 6, 23, 0.88); }
+  .slide-album__viewer img { display: block; width: 100%; height: auto; max-height: 82vh; object-fit: contain; border-radius: 0.4rem; margin: 0 !important; }
+  .slide-album__bar { display: flex; align-items: center; gap: 0.75rem; margin-top: 0.75rem; color: #e2e8f0; font-size: 0.9rem; }
+  .slide-album__bar p { flex: 1; margin: 0; }
+  .slide-album__bar button { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 999px; border: 1px solid rgba(226, 232, 240, 0.35); background: rgba(15, 23, 42, 0.6); color: #f8fafc; font-size: 1.1rem; line-height: 1; cursor: pointer; }
+  .slide-album__bar button:hover { background: rgba(51, 65, 85, 0.9); }
+</style>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    document.querySelectorAll('.slide-album').forEach(function (album) {
+      if (album.dataset.ready) return;
+      album.dataset.ready = '1';
+      var items = Array.prototype.slice.call(album.querySelectorAll('.slide-album__btn'));
+      var dialog = album.querySelector('.slide-album__viewer');
+      if (!dialog || !items.length || typeof dialog.showModal !== 'function') return;
+      var img = dialog.querySelector('img');
+      var text = dialog.querySelector('.slide-album__bar p');
+      var index = 0;
+      function show(i) {
+        index = (i + items.length) % items.length;
+        var b = items[index];
+        img.src = b.dataset.full;
+        img.alt = b.dataset.title;
+        text.textContent = (index + 1) + ' / ' + items.length + ' · ' + b.dataset.title;
+      }
+      items.forEach(function (b, i) {
+        b.addEventListener('click', function () { show(i); dialog.showModal(); });
+      });
+      dialog.querySelector('[data-prev]').addEventListener('click', function () { show(index - 1); });
+      dialog.querySelector('[data-next]').addEventListener('click', function () { show(index + 1); });
+      dialog.querySelector('[data-close]').addEventListener('click', function () { dialog.close(); });
+      dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
+      dialog.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft') show(index - 1);
+        if (e.key === 'ArrowRight') show(index + 1);
+      });
+    });
+  });
+</script>
+<div class="slide-album not-prose" id="{{ $id }}">
+  {{- $section := "" -}}
+  {{- $open := false -}}
+  {{- $chapter := 0 -}}
+  {{- range $items -}}
+    {{- $res := $page.Resources.Get .file -}}
+    {{- if not $res -}}{{- errorf "slide-album: %q not found in %s" .file $page.File.Path -}}{{- end -}}
+    {{- if and .section (ne .section $section) -}}
+      {{- if $open }}</div>{{ end -}}
+      {{- $section = .section -}}
+      {{- $chapter = add $chapter 1 }}
+  <div class="slide-album__chapter"><span>{{ printf "%02d" $chapter }}</span><strong>{{ .section }}</strong></div>
+  <div class="slide-album__grid">
+      {{- $open = true -}}
+    {{- else if not $open }}
+  <div class="slide-album__grid">
+      {{- $open = true -}}
+    {{- end -}}
+    {{- $thumb := $res.Resize "960x webp q82" -}}
+    {{- $full := $res.Resize "1920x webp q85" }}
+    <figure class="slide-album__item">
+      <button type="button" class="slide-album__btn" data-full="{{ $full.RelPermalink }}" data-title="{{ .title }}" aria-label="Enlarge slide: {{ .title }}">
+        <img src="{{ $thumb.RelPermalink }}" width="{{ $thumb.Width }}" height="{{ $thumb.Height }}" alt="{{ .title }}" loading="lazy" decoding="async">
+      </button>
+      <figcaption><b>{{ with .page }}<span class="slide-album__num">{{ printf "%02d" . }}</span>{{ end }}{{ .title }}</b>{{ .caption | markdownify }}</figcaption>
+    </figure>
+  {{- end }}
+  {{- if $open }}</div>{{ end }}
+  <dialog class="slide-album__viewer" aria-label="Slide viewer">
+    <img src="" alt="">
+    <div class="slide-album__bar">
+      <button type="button" data-prev aria-label="Previous slide">‹</button>
+      <p></p>
+      <button type="button" data-next aria-label="Next slide">›</button>
+      <button type="button" data-close aria-label="Close">×</button>
+    </div>
+  </dialog>
+</div>
