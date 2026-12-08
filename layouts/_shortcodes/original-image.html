@@ -1,0 +1,20 @@
+{{/*
+  Shows a page-bundle image as the original file, with no resizing or re-encoding
+  (the theme's Markdown image hook converts images to 760px WebP).
+
+  Usage: {{< original-image src="photo.jpg" alt="Description" caption="Optional caption" >}}
+*/}}
+{{- $src := .Get "src" -}}
+{{- $img := .Page.Resources.Get $src -}}
+{{- if not $img -}}{{- errorf "original-image: %q not found in %s" $src .Page.File.Path -}}{{- end -}}
+{{- $alt := .Get "alt" | default (.Get "caption") -}}
+<figure>
+  <div class="flex justify-center">
+    <div class="w-full">
+      <img src="{{ $img.RelPermalink }}" alt="{{ $alt }}" width="{{ $img.Width }}" height="{{ $img.Height }}" loading="lazy" data-zoomable>
+    </div>
+  </div>
+  {{- with .Get "caption" }}
+  <figcaption>{{ . | markdownify }}</figcaption>
+  {{- end }}
+</figure>
