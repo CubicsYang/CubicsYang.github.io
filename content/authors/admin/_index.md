@@ -45,12 +45,12 @@ profiles:
     url: https://www.linkedin.com/in/yang-chen-ab2b15338
 
 interests:
-  - 3D Urban Analytics
-  - Geomorphometry
-  - Urban Morphology
+  - Urban Analytics
+  - Terrain Sensing and Analysis
+  - GeoAI
 
 education:
-  - area: Visiting Scholar in Urban Analytics Lab
+  - area: Visiting Student in [Urban Analytics Lab](https://ual.sg)
     institution: College of Design and Engineering, National University of Singapore
     date_start: 2024-11-01
     date_end: 2025-11-01
@@ -62,15 +62,17 @@ education:
     date_end: 2027-06-30
     summary: |
       Supervised by [Prof. Guoan Tang](https://en.njnu.edu.cn/people/guoan-tang).
-  - area: BSc Geographic Information Science
+
+      GPA: 3.84/4.00
+
+      - National Scholarship (top 2% nationwide)
+      - President Scholarship (top 0.5% on campus)
+  - area: BSc Geographic Information Science (with Distinction)
     institution: Zhejiang Agriculture & Forest University, China
     date_start: 2017-09-01
     date_end: 2021-06-30
     summary: |
-      Courses included:
-      - GIS
-      - Geomatics
-      - Urban Planning
+      GPA: 3.50/4.00
 # work:
 #   - position: Director of Cloud Infrastructure
 #     company_name: GenCoin
@@ -198,8 +200,6 @@ presentations:
     date: '2022-09-01'
 ---
 
-I'm a PhD candidate in Cartography and GIS at Nanjing Normal University, working in [Prof. Guoan Tang](https://en.njnu.edu.cn/people/guoan-tang)'s Digital Terrain Analytics team. I was trained to read terrain, and I still look at cities the same way: as surfaces with relief, structure and a history of how they were shaped. My research follows that third dimension at two scales: the built skyline of cities and the natural relief of the Earth's surface.
+I'm a PhD candidate in Cartography and GIS at Nanjing Normal University, working in [Prof. Guoan Tang](https://en.njnu.edu.cn/people/guoan-tang)'s Digital Terrain Analytics team. I was trained to read terrain, and I still look at cities the same way: as surfaces with relief, structure and a history of how they were shaped. My research follows that third dimension at two scales: the built skyline of cities (e.g., buildings and roads) and the natural relief of the Earth's surface (terrain landscape).
 
-From November 2024 to November 2025, I was a visiting scholar at the [Urban Analytics Lab](https://ual.sg), National University of Singapore, working with [Prof. Filip Biljecki](https://filipbiljecki.com/).
-
-Off the map, you'll find me on a basketball court or behind a camera. One hour of coding a day keeps the bugs away 🐞, and I'm always happy to talk about collaborations.
+My research interests include **urban analytics**, **terrain sensing and analysis**, and **GeoAI**.

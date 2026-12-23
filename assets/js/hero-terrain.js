@@ -1,6 +1,7 @@
 /**
  * Hero background: a slow fly-over of a DEM-style wireframe valley with an
- * LOD1 block city along a river, swept periodically by a scan line.
+ * block city along a river, swept periodically by a scan line. The relief is
+ * hillshaded and contoured from the same height grid.
  * Plain Canvas 2D, no dependencies. Mounted into `section.hero-terrain`.
  */
 (() => {
@@ -118,6 +119,102 @@
     return hs;
   }
 
+  // Hillshade class per terrain cell (light from the upper left), 255 on flat ground.
+  const SHADES = 8;
+  const shadeCache = new Map();
+  function rowShade(r) {
+    let sh = shadeCache.get(r);
+    if (!sh) {
+      sh = new Uint8Array(NCOL);
+      const a = rowHeights(r), b = rowHeights(r + 1);
+      for (let j = 0; j < NCOL; j++) {
+        if (Math.max(a[j], a[j + 1], b[j], b[j + 1]) < 0.05) { sh[j] = 255; continue; }
+        const gx = (a[j + 1] - a[j] + b[j + 1] - b[j]) / (2 * CELL);
+        const gz = (b[j] - a[j] + b[j + 1] - a[j + 1]) / (2 * CELL);
+        const lit = (0.62 * gx + 0.6 + 0.5 * gz) / Math.sqrt(gx * gx + gz * gz + 1);
+        sh[j] = Math.min(SHADES - 1, Math.floor(clamp01(lit * 0.62 + 0.36) * SHADES));
+      }
+      shadeCache.set(r, sh);
+    }
+    return sh;
+  }
+
+  // Height of the drawn mesh (bilinear between grid nodes), so roads and houses sit on it.
+  function meshHeight(x, z) {
+    const u = (x + X_HALF) / CELL, w = z / CELL;
+    const j = Math.max(0, Math.min(NCOL - 1, Math.floor(u))), r = Math.floor(w);
+    const a = rowHeights(r), b = rowHeights(r + 1);
+    return lerp(lerp(a[j], a[j + 1], u - j), lerp(b[j], b[j + 1], u - j), w - r);
+  }
+
+  // Hillslope roads, as distance from the valley axis: a contour road along the
+  // foot of the slope, and one that winds uphill from it and back down.
+  const HILL_ROAD = 0.17; // road half-width
+  const hillRoads = [
+    (z, side) => CITY + 2.4 + 0.8 * Math.sin(z * 0.13 + side),
+    (z, side) => CITY + 2.4 + 0.8 * Math.sin(z * 0.13 + side) + 3.1 * (1 - Math.cos(z * 0.24 + 2 * side)),
+  ];
+  const roadX = (n, side, z) => valleyX(z) + side * hillRoads[n](z, side);
+  const nearRoad = (x, z, gap) => {
+    const side = x < valleyX(z) ? -1 : 1;
+    return hillRoads.some((_, n) => Math.abs(x - roadX(n, side, z)) < gap);
+  };
+
+  // Houses and small apartment blocks along the hillslope roads, per row.
+  const houseCache = new Map();
+  function rowHouses(r) {
+    let list = houseCache.get(r);
+    if (list) return list;
+    list = [];
+    // Two plots along the road per row, and up to three plots deep on either bank.
+    for (let c = 0; c < 48; c++) {
+      const side = c & 1 ? 1 : -1, n = (c >> 1) & 1, bank = c & 4 ? 1 : -1;
+      const plot = (c >> 3) & 1, tier = c >> 4;
+      const z = (r + 0.27 + 0.46 * plot + 0.06 * (hash(c, r, 71) - 0.5)) * CELL;
+      // Clustered into hamlets that thin out away from the road.
+      if (hash(c, r, 72) > 0.62 - 0.14 * tier + 0.7 * noise(z * 0.09 + 7 * n, side * 3.7)) continue;
+      const block = n === 0 && hash(c, r, 73) < 0.24;
+      const hw = block ? 0.34 : 0.24 + 0.1 * hash(c, r, 74), hd = block ? 0.25 : 0.2;
+      const x = roadX(n, side, z) + bank * (HILL_ROAD + hw + 0.12 + 0.95 * tier + 0.2 * hash(c, r, 75));
+      if (Math.abs(x - valleyX(z)) < CITY + 0.2 || nearRoad(x, z, hw + HILL_ROAD + 0.04)) continue;
+      if (list.some((o) => x + hw + 0.08 > o.x0 && x - hw - 0.08 < o.x1 && z + hd + 0.04 > o.z0 && z - hd - 0.04 < o.z1)) continue;
+      const g = [meshHeight(x - hw, z - hd), meshHeight(x + hw, z - hd), meshHeight(x - hw, z + hd), meshHeight(x + hw, z + hd)];
+      const lo = Math.min(...g), hi = Math.max(...g);
+      if (hi - lo > 1.2) continue; // too steep to build on
+      const h = (lo + hi) / 2 + (block ? 0.9 + 0.8 * hash(c, r, 76) : 0.36 + 0.14 * hash(c, r, 76));
+      list.push({ i: 5000 + c, k: r, x0: x - hw, x1: x + hw, z0: z - hd, z1: z + hd, y0: lo, h: Math.max(h, hi + 0.15), gable: !block });
+    }
+    list.sort((a, b) => b.z0 - a.z0); // painted far to near
+    houseCache.set(r, list);
+    return list;
+  }
+
+  // Trees per row: groves on the lower slopes and a line along each river bank.
+  const treeCache = new Map();
+  function rowTrees(r) {
+    let list = treeCache.get(r);
+    if (list) return list;
+    list = [];
+    for (let j = 0; j < NCOL; j++) {
+      for (let n = 0; n < 2; n++) {
+        const x = -X_HALF + (j + hash(j, r, 21 + n)) * CELL;
+        const z = (r + hash(j, r, 25 + n)) * CELL;
+        const y = heightAt(x, z);
+        if (y < 0.08 || y > 7.5 || nearRoad(x, z, 0.4)) continue;
+        if (hash(j, r, 29 + n) > 0.35 + 0.9 * noise(x * 0.13, z * 0.13)) continue;
+        if (rowHouses(r).some((b) => x > b.x0 - 0.2 && x < b.x1 + 0.2 && z > b.z0 - 0.3 && z < b.z1 + 0.2)) continue;
+        list.push({ x, y, z, h: 0.45 + 0.45 * hash(j, r, 33 + n) });
+      }
+    }
+    for (let n = 0; n < 4; n++) {
+      const z = (r + (n >> 1) * 0.5 + 0.2) * CELL;
+      if (hash(n, r, 37) < 0.25) continue;
+      list.push({ x: valleyX(z) + (n & 1 ? 1 : -1) * (RIVER + 0.6), y: 0, z, h: 0.3 + 0.15 * hash(n, r, 41) });
+    }
+    treeCache.set(r, list);
+    return list;
+  }
+
   // Buildings per row of city lots (lot k sits between terrain rows k and k+1).
   const lotCache = new Map();
   function lotRow(k) {
@@ -138,7 +235,16 @@
       const hd = CELL * (0.27 + 0.13 * hash(i, k, 3));
       let h = 0.4 + 1.1 * hash(i, k, 4) + (1 - u) * (1 - u) * 5.5 * Math.pow(hash(i, k, 5), 1.6);
       if (hash(i, k, 6) < 0.05 * (1 - u)) h += 4 + 4 * hash(i, k, 7); // landmark towers
-      list.push({ i, k, x0: xc - hw, x1: xc + hw, z0: zc - hd, z1: zc + hd, h });
+      // Rooftop: a setback storey on towers, a small plant room on some low blocks.
+      let roof = null, mast = 0;
+      if (h > 3 || hash(i, k, 8) < 0.45) {
+        const tower = h > 3;
+        const rw = hw * (tower ? 0.62 : 0.34), rd = hd * (tower ? 0.62 : 0.34);
+        const rx = xc + (tower ? 0 : (hash(i, k, 10) - 0.5) * hw), top = h + (tower ? 0.16 * h : 0.13);
+        roof = { i: i + 977, k, x0: rx - rw, x1: rx + rw, z0: zc - rd, z1: zc + rd, y0: h, h: top };
+        if (h > 4.5) mast = top + 0.2 * h;
+      }
+      list.push({ i, k, x0: xc - hw, x1: xc + hw, z0: zc - hd, z1: zc + hd, y0: 0, h, roof, mast });
     }
     lotCache.set(k, list);
     return list;
@@ -146,34 +252,96 @@
 
   /* --------------------------------------------------------------- Colour */
 
-  const SKY_TOP = [2, 5, 14];
-  const SKY_HORIZON = [12, 38, 48];
-  const HAZE = [9, 28, 37];
-  const GROUND = [3, 10, 15];
-  const LINE = [
-    [45, 212, 191], // valley floor  (teal-400)
-    [45, 212, 191], // foothills
-    [52, 211, 153], // slopes        (emerald-400)
-    [209, 250, 229], // crests       (emerald-100)
-  ];
-  const LINE_ALPHA = [0.16, 0.42, 0.6, 0.78];
-  const SCAN = [103, 232, 249]; // cyan-300
-  const SCAN_GLOW = [16, 78, 92];
-  const EDGE = [110, 231, 183]; // emerald-300
-  const WATER = [6, 46, 62];
-  const WINDOW = [253, 230, 138]; // amber-200
-  const FACE_FRONT = [10, 32, 40];
-  const FACE_SIDE = [6, 21, 29];
-  const FACE_TOP = [17, 48, 54];
-  const HEADLIGHT = [254, 243, 199];
-  const TAILLIGHT = [251, 113, 133];
+  const PALETTES = {
+    light: {
+      SKY_TOP: [206, 230, 249],
+      SKY_HORIZON: [240, 248, 254],
+      HAZE: [230, 242, 252],
+      GROUND: [240, 247, 253],
+      LINE: [
+        [14, 165, 233], // valley floor  (sky-500)
+        [14, 165, 233], // foothills
+        [2, 132, 199], // slopes        (sky-600)
+        [7, 89, 133], // crests         (sky-800)
+      ],
+      LINE_ALPHA: [0.16, 0.3, 0.36, 0.4],
+      SCAN: [2, 132, 199], // sky-600
+      SCAN_GLOW: [186, 230, 253],
+      EDGE: [62, 142, 200],
+      WATER: [170, 214, 245],
+      WINDOW: [245, 158, 11], // amber-500
+      FACE_FRONT: [220, 236, 250],
+      FACE_SIDE: [196, 221, 242],
+      FACE_TOP: [246, 251, 255],
+      HEADLIGHT: [245, 158, 11],
+      TAILLIGHT: [244, 63, 94],
+      RIDGE_FILL: [[200, 225, 245], [212, 232, 248], [230, 242, 252]],
+      SHADE_DARK: [92, 148, 198],
+      SHADE_LIGHT: [255, 255, 255],
+      SHADE_ALPHA: 0.55,
+      CONTOUR: [12, 92, 152],
+      CONTOUR_ALPHA: 0.5,
+      TREE: [112, 172, 214],
+      ROAD: [255, 255, 255],
+      ROOF: [126, 182, 226],
+      WINDOW_DIM: [120, 172, 214],
+      CLOUD: [255, 255, 255],
+      CLOUD_ALPHA: 0.85,
+      GLOW: [255, 255, 255],
+      GLOW_ALPHA: 0.35,
+      STAR: [255, 255, 255],
+    },
+    dark: {
+      SKY_TOP: [22, 58, 104],
+      SKY_HORIZON: [38, 88, 142],
+      HAZE: [28, 68, 114],
+      GROUND: [20, 54, 98],
+      LINE: [
+        [56, 189, 248], // valley floor  (sky-400)
+        [56, 189, 248], // foothills
+        [125, 211, 252], // slopes        (sky-300)
+        [224, 242, 254], // crests       (sky-100)
+      ],
+      LINE_ALPHA: [0.16, 0.42, 0.6, 0.78],
+      SCAN: [103, 232, 249], // cyan-300
+      SCAN_GLOW: [36, 114, 164],
+      EDGE: [125, 211, 252], // sky-300
+      WATER: [26, 88, 146],
+      WINDOW: [253, 230, 138], // amber-200
+      FACE_FRONT: [30, 72, 120],
+      FACE_SIDE: [21, 54, 95],
+      FACE_TOP: [44, 96, 150],
+      HEADLIGHT: [254, 243, 199],
+      TAILLIGHT: [251, 113, 133],
+      RIDGE_FILL: [[40, 92, 146], [34, 80, 131], [28, 68, 114]],
+      SHADE_DARK: [10, 32, 66],
+      SHADE_LIGHT: [92, 156, 212],
+      SHADE_ALPHA: 0.5,
+      CONTOUR: [186, 230, 253],
+      CONTOUR_ALPHA: 0.42,
+      TREE: [58, 124, 178],
+      ROAD: [120, 172, 216],
+      ROOF: [84, 146, 202],
+      WINDOW_DIM: [96, 160, 214],
+      CLOUD: [148, 190, 230],
+      CLOUD_ALPHA: 0.2,
+      GLOW: [56, 189, 248],
+      GLOW_ALPHA: 0.1,
+      STAR: [230, 240, 255],
+    },
+  };
+  const isDark = () => document.documentElement.classList.contains('dark');
+  let SKY_TOP, SKY_HORIZON, HAZE, GROUND, LINE, LINE_ALPHA, SCAN, SCAN_GLOW, EDGE, WATER, WINDOW,
+    FACE_FRONT, FACE_SIDE, FACE_TOP, HEADLIGHT, TAILLIGHT, RIDGE_FILL, GLOW, GLOW_ALPHA, STAR,
+    SHADE_DARK, SHADE_LIGHT, SHADE_ALPHA, CONTOUR, CONTOUR_ALPHA, TREE, ROAD, ROOF, WINDOW_DIM, CLOUD, CLOUD_ALPHA;
 
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   const rgba = (c, a) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a.toFixed(3)})`;
 
   // Fog-level lookup for building colours, so the hot loop allocates no strings.
   const FOG_STEPS = 48;
-  const buildingLUT = Array.from({ length: FOG_STEPS + 1 }, (_, n) => {
+  let buildingLUT = [];
+  const makeBuildingLUT = () => Array.from({ length: FOG_STEPS + 1 }, (_, n) => {
     const fog = n / FOG_STEPS;
     return {
       front: rgba(mix(FACE_FRONT, HAZE, fog), 1),
@@ -181,8 +349,41 @@
       top: rgba(mix(FACE_TOP, HAZE, fog), 1),
       edge: rgba(EDGE, 0.72 * (1 - fog)),
       window: rgba(WINDOW, 0.85 * (1 - fog)),
+      dim: rgba(WINDOW_DIM, 0.6 * (1 - fog)),
+      floor: rgba(EDGE, 0.26 * (1 - fog)),
     };
   });
+  let shadeColors = [], cloudSprite = null;
+  // One soft cumulus, drawn once and reused at different sizes.
+  function makeCloud() {
+    const c = document.createElement('canvas');
+    c.width = 360;
+    c.height = 130;
+    const g = c.getContext('2d');
+    for (let n = 0; n < 16; n++) {
+      const u = (n + 0.5) / 16;
+      const r = 18 + 34 * Math.sin(Math.PI * u) * (0.6 + 0.4 * hash(n, 3, 51));
+      const x = 40 + 280 * u, y = 92 - r * 0.6 * hash(n, 5, 52);
+      const fill = g.createRadialGradient(x, y, 0, x, y, r);
+      fill.addColorStop(0, rgba(CLOUD, 0.5));
+      fill.addColorStop(1, rgba(CLOUD, 0));
+      g.fillStyle = fill;
+      g.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    return c;
+  }
+  let darkMode = isDark();
+  function applyPalette() {
+    ({
+      SKY_TOP, SKY_HORIZON, HAZE, GROUND, LINE, LINE_ALPHA, SCAN, SCAN_GLOW, EDGE, WATER, WINDOW,
+      FACE_FRONT, FACE_SIDE, FACE_TOP, HEADLIGHT, TAILLIGHT, RIDGE_FILL, GLOW, GLOW_ALPHA, STAR,
+    SHADE_DARK, SHADE_LIGHT, SHADE_ALPHA, CONTOUR, CONTOUR_ALPHA, TREE, ROAD, ROOF, WINDOW_DIM, CLOUD, CLOUD_ALPHA,
+    } = PALETTES[darkMode ? 'dark' : 'light']);
+    buildingLUT = makeBuildingLUT();
+    shadeColors = Array.from({ length: SHADES }, (_, n) => mix(SHADE_DARK, SHADE_LIGHT, n / (SHADES - 1)));
+    cloudSprite = makeCloud();
+  }
+  applyPalette();
   function nearBuildingColors(fog, nf) {
     const face = (c) => rgba(mix(GROUND, mix(c, HAZE, fog), nf), 1);
     return {
@@ -191,6 +392,8 @@
       top: face(FACE_TOP),
       edge: rgba(EDGE, 0.72 * (1 - fog) * (0.2 + 0.8 * nf)),
       window: rgba(WINDOW, 0.85 * (1 - fog) * nf),
+      dim: rgba(WINDOW_DIM, 0.6 * (1 - fog) * nf),
+      floor: rgba(EDGE, 0.26 * (1 - fog) * nf),
     };
   }
 
@@ -200,9 +403,9 @@
   let skyGrad = null, glowGrad = null;
   let stars = [];
   const RIDGES = [
-    { depth: 190, base: 10, amp: 34, scale: 2.1, seed: 11, fill: [14, 41, 53], line: 0.16 },
-    { depth: 130, base: 7, amp: 26, scale: 3.3, seed: 37, fill: [11, 34, 44], line: 0.2 },
-    { depth: 90, base: 5, amp: 18, scale: 4.6, seed: 71, fill: HAZE, line: 0.24 },
+    { depth: 190, base: 10, amp: 34, scale: 2.1, seed: 11, line: 0.16 },
+    { depth: 130, base: 7, amp: 26, scale: 3.3, seed: 37, line: 0.2 },
+    { depth: 90, base: 5, amp: 18, scale: 4.6, seed: 71, line: 0.24 },
   ];
   // Distant ridgelines are sampled once by azimuth and looked up per frame.
   const AZ_MIN = -2.2, AZ_STEP = 0.002;
@@ -235,8 +438,8 @@
     skyGrad.addColorStop(0.65, rgba(mix(SKY_TOP, SKY_HORIZON, 0.45), 1));
     skyGrad.addColorStop(1, rgba(SKY_HORIZON, 1));
     glowGrad = ctx.createRadialGradient(cx, cy0, 0, cx, cy0, Math.max(W, view) * 0.6);
-    glowGrad.addColorStop(0, 'rgba(16,185,129,0.10)');
-    glowGrad.addColorStop(1, 'rgba(16,185,129,0)');
+    glowGrad.addColorStop(0, rgba(GLOW, GLOW_ALPHA));
+    glowGrad.addColorStop(1, rgba(GLOW, 0));
 
     let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -282,7 +485,7 @@
   function fogAt(depth) {
     return Math.pow(clamp01((depth - Z_NEAR) / (Z_FAR - Z_NEAR)), 1.35);
   }
-  // The near field dissolves into dark ground so the lower half stays calm behind text.
+  // The near field dissolves into plain ground so the lower half stays calm behind text.
   function nearFadeAt(depth) {
     return smooth(clamp01((depth - 6) / 16));
   }
@@ -295,7 +498,7 @@
     ctx.fillStyle = glowGrad;
     ctx.fillRect(0, 0, W, H);
 
-    ctx.fillStyle = '#e6fff6';
+    ctx.fillStyle = rgba(STAR, 1);
     const shift = yaw * f;
     for (const st of stars) {
       let x = (st.x - shift) % W;
@@ -306,24 +509,216 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawClouds(t) {
+    ctx.globalAlpha = CLOUD_ALPHA;
+    for (let n = 0; n < 8; n++) {
+      const w = (0.16 + 0.16 * hash(n, 1, 53)) * Math.max(W, 700);
+      const span = W + 2 * w;
+      let x = (hash(n, 2, 54) * span + t * (2 + 3 * hash(n, 3, 55)) - yaw * f * 0.6) % span;
+      if (x < 0) x += span;
+      ctx.drawImage(cloudSprite, x - w, cy * (0.08 + 0.09 * n) - w * 0.18, w, w * 0.36);
+    }
+    ctx.globalAlpha = 1;
+  }
+
   function drawRidges() {
-    for (const layer of RIDGES) {
+    for (const [n, layer] of RIDGES.entries()) {
       const k = f / layer.depth;
       ctx.beginPath();
       ctx.moveTo(-10, H);
       for (let sx = -10; sx <= W + 10; sx += 4) {
         const az = Math.atan((sx - cx) / f) + yaw + camX / layer.depth;
-        const n = Math.min(AZ_N - 1, Math.max(0, Math.round((az - AZ_MIN) / AZ_STEP)));
-        ctx.lineTo(sx, cy - (layer.profile[n] - CAM_Y) * k);
+        const a = Math.min(AZ_N - 1, Math.max(0, Math.round((az - AZ_MIN) / AZ_STEP)));
+        ctx.lineTo(sx, cy - (layer.profile[a] - CAM_Y) * k);
       }
       ctx.lineTo(W + 10, H);
       ctx.closePath();
-      ctx.fillStyle = rgba(layer.fill, 1);
+      ctx.fillStyle = rgba(RIDGE_FILL[n], 1);
       ctx.fill();
       ctx.strokeStyle = rgba(EDGE, layer.line);
       ctx.lineWidth = 1;
       ctx.stroke();
     }
+  }
+
+  // Hillshade: cells of one strip, batched by shade class.
+  function drawShade(r, near, far, jLo, jHi, a) {
+    if (a < 0.02) return;
+    const sh = rowShade(r);
+    const paths = [];
+    for (let j = jLo; j < jHi; j++) {
+      const c = sh[j];
+      if (c === 255) continue;
+      const p = (paths[c] ||= new Path2D());
+      p.moveTo(PX[near + j], PY[near + j]);
+      p.lineTo(PX[near + j + 1], PY[near + j + 1]);
+      p.lineTo(PX[far + j + 1], PY[far + j + 1]);
+      p.lineTo(PX[far + j], PY[far + j]);
+      p.closePath();
+    }
+    for (let c = 0; c < SHADES; c++) {
+      if (!paths[c]) continue;
+      ctx.fillStyle = rgba(shadeColors[c], a);
+      ctx.fill(paths[c]);
+    }
+  }
+
+  // Contour lines through one strip (marching squares), every fifth one heavier.
+  const CONTOUR_STEP = 1.5;
+  function drawContours(hsN, hsF, near, far, jLo, jHi, a) {
+    if (a < 0.03) return;
+    const minor = new Path2D(), index = new Path2D();
+    const h = [0, 0, 0, 0], v = [0, 0, 0, 0];
+    for (let j = jLo; j < jHi; j++) {
+      h[0] = hsN[j]; h[1] = hsN[j + 1]; h[2] = hsF[j + 1]; h[3] = hsF[j];
+      v[0] = near + j; v[1] = near + j + 1; v[2] = far + j + 1; v[3] = far + j;
+      const hi = Math.max(h[0], h[1], h[2], h[3]);
+      for (let n = Math.floor(Math.min(h[0], h[1], h[2], h[3]) / CONTOUR_STEP) + 1; n * CONTOUR_STEP < hi; n++) {
+        const level = n * CONTOUR_STEP;
+        const p = n % 5 ? minor : index;
+        let pen = false;
+        for (let e = 0; e < 4; e++) {
+          const g = (e + 1) & 3;
+          if (h[e] < level === h[g] < level) continue;
+          const u = (level - h[e]) / (h[g] - h[e]);
+          const x = lerp(PX[v[e]], PX[v[g]], u), y = lerp(PY[v[e]], PY[v[g]], u);
+          if (pen) p.lineTo(x, y); else p.moveTo(x, y);
+          pen = !pen;
+        }
+      }
+    }
+    ctx.strokeStyle = rgba(CONTOUR, a);
+    ctx.lineWidth = 0.8;
+    ctx.stroke(minor);
+    ctx.lineWidth = 1.5;
+    ctx.stroke(index);
+  }
+
+  function drawTrees(r, a) {
+    if (a < 0.05) return;
+    ctx.beginPath();
+    for (const tr of rowTrees(r)) {
+      const dx = tr.x - camX, dz = tr.z - camZ;
+      const rz = dx * sinY + dz * cosY;
+      if (rz < 3) continue;
+      const k = f / rz;
+      const x = cx + (dx * cosY - dz * sinY) * k;
+      if (x < -20 || x > W + 20) continue;
+      const y = cy - (tr.y - CAM_Y) * k, hh = tr.h * k, ww = hh * 0.3;
+      if (hh < 1.5) continue;
+      // Two stacked tiers read as a conifer once close enough.
+      ctx.moveTo(x - ww, y);
+      ctx.lineTo(x + ww, y);
+      ctx.lineTo(x + ww * 0.4, y - hh * 0.5);
+      ctx.lineTo(x + ww * 0.7, y - hh * 0.5);
+      ctx.lineTo(x, y - hh);
+      ctx.lineTo(x - ww * 0.7, y - hh * 0.5);
+      ctx.lineTo(x - ww * 0.4, y - hh * 0.5);
+      ctx.closePath();
+    }
+    ctx.fillStyle = rgba(TREE, a);
+    ctx.fill();
+  }
+
+  // The stretch of each hillslope road that crosses one strip, draped on the mesh.
+  function drawHillRoads(zNear, zFar, fog, nf, alpha) {
+    const a = (1 - fog) * nf * alpha;
+    if (a < 0.03) return;
+    const STEPS = 3;
+    const fill = new Path2D(), edge = new Path2D();
+    for (const side of [-1, 1]) {
+      for (let n = 0; n < 2; n++) {
+        for (let q = 0; q <= STEPS; q++) {
+          // Stay a hair inside the strip so both ends use its own two grid rows.
+          const z = lerp(zNear + 1e-4, zFar - 1e-4, q / STEPS), x = roadX(n, side, z);
+          proj(q * 2, x - HILL_ROAD, meshHeight(x - HILL_ROAD, z) + 0.03, z);
+          proj(q * 2 + 1, x + HILL_ROAD, meshHeight(x + HILL_ROAD, z) + 0.03, z);
+        }
+        const last = STEPS * 2;
+        if (Math.max(Q[0], Q[2], Q[last * 2]) < -20 || Math.min(Q[0], Q[2], Q[last * 2]) > W + 20) continue;
+        for (let q = 0; q <= STEPS; q++) {
+          const o = q * 4;
+          if (q) { fill.lineTo(Q[o], Q[o + 1]); edge.lineTo(Q[o], Q[o + 1]); }
+          else { fill.moveTo(Q[o], Q[o + 1]); edge.moveTo(Q[o], Q[o + 1]); }
+        }
+        for (let q = STEPS; q >= 0; q--) {
+          const o = q * 4 + 2;
+          fill.lineTo(Q[o], Q[o + 1]);
+          if (q === STEPS) edge.moveTo(Q[o], Q[o + 1]); else edge.lineTo(Q[o], Q[o + 1]);
+        }
+        fill.closePath();
+      }
+    }
+    ctx.fillStyle = rgba(ROAD, 0.95 * a);
+    ctx.fill(fill);
+    ctx.strokeStyle = rgba(EDGE, 0.8 * a);
+    ctx.lineWidth = 1;
+    ctx.stroke(edge);
+  }
+
+  // Gabled house: walls as a box, ridge parallel to the viewer.
+  function drawHouse(b, scan) {
+    drawBox(b, scan);
+    const zMid = (b.z0 + b.z1) / 2, d = zMid - camZ;
+    const fog = fogAt(d), nf = nearFadeAt(d);
+    const eave = 0.05, ridge = b.h + 0.24;
+    proj(0, b.x0 - eave, b.h, b.z0 - eave);
+    proj(1, b.x1 + eave, b.h, b.z0 - eave);
+    proj(2, b.x1 + eave, ridge, zMid);
+    proj(3, b.x0 - eave, ridge, zMid);
+    proj(4, b.x0 - eave, b.h, b.z1 + eave);
+    proj(5, b.x1 + eave, b.h, b.z1 + eave);
+    if (Math.max(Q[0], Q[2]) < -10 || Math.min(Q[0], Q[2]) > W + 10) return;
+    const face = (c) => rgba(mix(GROUND, mix(c, HAZE, fog), nf), 1);
+    const poly = (...v) => {
+      ctx.beginPath();
+      v.forEach((n, m) => (m ? ctx.lineTo(Q[n * 2], Q[n * 2 + 1]) : ctx.moveTo(Q[n * 2], Q[n * 2 + 1])));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    };
+    ctx.strokeStyle = rgba(EDGE, 0.72 * (1 - fog) * (0.2 + 0.8 * nf));
+    ctx.lineWidth = 1;
+    ctx.fillStyle = face(ROOF);
+    poly(4, 5, 2, 3);
+    ctx.fillStyle = face(FACE_SIDE);
+    if (camX < b.x0) poly(0, 3, 4);
+    if (camX > b.x1) poly(1, 2, 5);
+    ctx.fillStyle = face(ROOF);
+    poly(0, 1, 2, 3);
+  }
+
+  // Cable-stayed bridge across the river.
+  function drawBridge(z, fog, nf, alpha) {
+    const c = valleyX(z), L = c - RIVER - 0.5, R = c + RIVER + 0.5;
+    const face = (col) => rgba(mix(GROUND, mix(col, HAZE, fog), nf), alpha);
+    proj(0, L, 0.16, z);
+    proj(1, R, 0.16, z);
+    proj(2, R, 0.16, z + 0.4);
+    proj(3, L, 0.16, z + 0.4);
+    ctx.beginPath();
+    ctx.moveTo(Q[0], Q[1]);
+    ctx.lineTo(Q[2], Q[3]);
+    ctx.lineTo(Q[4], Q[5]);
+    ctx.lineTo(Q[6], Q[7]);
+    ctx.closePath();
+    ctx.fillStyle = face(FACE_TOP);
+    ctx.fill();
+    for (const side of [-1, 1]) {
+      const px = c + side * RIVER * 0.62;
+      proj(4, px, 0, z);
+      proj(5, px, 1.15, z);
+      ctx.moveTo(Q[8], Q[9]);
+      ctx.lineTo(Q[10], Q[11]);
+      for (const reach of [-0.75, -0.4, 0.4, 0.75]) {
+        proj(6, px + reach, 0.16, z);
+        ctx.moveTo(Q[10], Q[11]);
+        ctx.lineTo(Q[12], Q[13]);
+      }
+    }
+    ctx.strokeStyle = rgba(EDGE, 0.85 * (1 - fog) * nf * alpha);
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   function drawRiverAndTraffic(zNear, zFar, fog, nf, alpha, t) {
@@ -349,6 +744,20 @@
     ctx.lineTo(Q[4], Q[5]);
     ctx.strokeStyle = rgba(SCAN, 0.5 * (1 - fog) * nf * alpha);
     ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Ripples drifting downstream.
+    ctx.beginPath();
+    for (let n = 0; n < 3; n++) {
+      const row = Math.round(zNear / CELL);
+      const z = zNear + CELL * ((hash(row, n, 61) + t * 0.12) % 1);
+      const x = valleyX(z) + (hash(row, n, 62) - 0.5) * 1.7 * RIVER, w = 0.12 + 0.2 * hash(row, n, 63);
+      proj(4, x - w, 0, z);
+      proj(5, x + w, 0, z);
+      ctx.moveTo(Q[8], Q[9]);
+      ctx.lineTo(Q[10], Q[11]);
+    }
+    ctx.strokeStyle = rgba(SCAN, 0.35 * (1 - fog) * nf * alpha);
     ctx.stroke();
 
     // Light trails on the riverside roads: oncoming on the left, outbound on the right.
@@ -379,14 +788,40 @@
   }
 
   function drawBuilding(b, scan) {
-    const depth = proj(0, b.x0, 0, b.z0); // A front-bottom-left
-    proj(1, b.x1, 0, b.z0); // B front-bottom-right
+    // The rooftop storey goes behind the parapet when seen from below, on top otherwise.
+    const above = CAM_Y > b.h;
+    if (!above) drawRoof(b, scan);
+    drawBox(b, scan);
+    if (above) drawRoof(b, scan);
+  }
+
+  function drawRoof(b, scan) {
+    if (!b.roof) return;
+    if (b.mast) {
+      const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
+      const zMid = z - camZ;
+      proj(0, x, b.roof.h, z);
+      proj(1, x, b.mast, z);
+      ctx.beginPath();
+      ctx.moveTo(Q[0], Q[1]);
+      ctx.lineTo(Q[2], Q[3]);
+      ctx.strokeStyle = rgba(EDGE, 0.8 * (1 - fogAt(zMid)) * nearFadeAt(zMid));
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    drawBox(b.roof, scan);
+  }
+
+  function drawBox(b, scan) {
+    const y0 = b.y0;
+    const depth = proj(0, b.x0, y0, b.z0); // A front-bottom-left
+    proj(1, b.x1, y0, b.z0); // B front-bottom-right
     proj(2, b.x0, b.h, b.z0); // C front-top-left
     proj(3, b.x1, b.h, b.z0); // D front-top-right
     proj(4, b.x0, b.h, b.z1); // E back-top-left
     proj(5, b.x1, b.h, b.z1); // F back-top-right
-    proj(6, b.x0, 0, b.z1); // G back-bottom-left
-    proj(7, b.x1, 0, b.z1); // H back-bottom-right
+    proj(6, b.x0, y0, b.z1); // G back-bottom-left
+    proj(7, b.x1, y0, b.z1); // H back-bottom-right
     let minX = Infinity, maxX = -Infinity, minY = Infinity;
     for (let n = 0; n < 16; n += 2) {
       if (Q[n] < minX) minX = Q[n];
@@ -419,26 +854,50 @@
     ctx.fillStyle = lut.front;
     quad(0, 1, 3, 2);
 
-    // Lit windows on the front face of nearby buildings.
-    const floorPx = (Q[1] - Q[5]) / (b.h / 0.34);
-    if (floorPx > 3) {
-      const floors = Math.max(1, Math.floor((b.h - 0.12) / 0.34));
-      const cols = Math.max(2, Math.round((b.x1 - b.x0) / 0.22));
-      const ww = ((Q[2] - Q[0]) / cols) * 0.36;
-      const wh = floorPx * 0.34;
-      ctx.beginPath();
-      for (let fl = 0; fl < floors; fl++) {
-        const v = (0.17 + fl * 0.34) / b.h;
-        for (let col = 0; col < cols; col++) {
-          if (hash(b.i * 31 + col, b.k * 17 + fl, 9) > 0.2) continue;
-          const u = (col + 0.5) / cols;
-          const x = lerp(lerp(Q[0], Q[2], u), lerp(Q[4], Q[6], u), v);
-          const y = lerp(lerp(Q[1], Q[3], u), lerp(Q[5], Q[7], u), v);
-          ctx.rect(x - ww / 2, y - wh / 2, ww, wh);
+    // Storey lines and windows on the visible walls of nearby buildings.
+    const tall = b.h - y0;
+    const floorPx = (Q[1] - Q[5]) / (tall / 0.34);
+    if (floorPx > 2.6 && tall > 0.3) {
+      const floors = Math.max(1, Math.floor((tall - 0.12) / 0.34));
+      const lit = new Path2D(), dim = new Path2D(), lines = new Path2D();
+      // Wall corners: a/c bottom, d/e top, with a-d and c-e vertical.
+      const wall = (a, c, d, e, width, salt) => {
+        const ax = Q[a * 2], ay = Q[a * 2 + 1], bx = Q[c * 2], by = Q[c * 2 + 1];
+        const dx = Q[d * 2], dy = Q[d * 2 + 1], ex = Q[e * 2], ey = Q[e * 2 + 1];
+        if (Math.abs(bx - ax) < 4) return;
+        const at = (u, v) => [lerp(lerp(ax, bx, u), lerp(dx, ex, u), v), lerp(lerp(ay, by, u), lerp(dy, ey, u), v)];
+        const cols = Math.max(2, Math.round(width / 0.2));
+        const du = 0.21 / cols, dv = (0.34 * 0.2) / tall;
+        for (let fl = 0; fl < floors; fl++) {
+          const v = (0.19 + fl * 0.34) / tall;
+          const l = at(0, v + 0.17 / tall), r = at(1, v + 0.17 / tall);
+          lines.moveTo(l[0], l[1]);
+          lines.lineTo(r[0], r[1]);
+          if (floorPx < 4) continue;
+          for (let col = 0; col < cols; col++) {
+            const pick = hash(b.i * 31 + col + salt, b.k * 17 + fl, 9);
+            if (pick > 0.8) continue;
+            const u = (col + 0.5) / cols;
+            const p = pick < 0.2 ? lit : dim;
+            const p0 = at(u - du, v - dv), p1 = at(u + du, v - dv), p2 = at(u + du, v + dv), p3 = at(u - du, v + dv);
+            p.moveTo(p0[0], p0[1]);
+            p.lineTo(p1[0], p1[1]);
+            p.lineTo(p2[0], p2[1]);
+            p.lineTo(p3[0], p3[1]);
+            p.closePath();
+          }
         }
-      }
+      };
+      wall(0, 1, 2, 3, b.x1 - b.x0, 0);
+      if (showLeft) wall(6, 0, 4, 2, b.z1 - b.z0, 101);
+      if (showRight) wall(1, 7, 3, 5, b.z1 - b.z0, 211);
+      ctx.strokeStyle = lut.floor;
+      ctx.lineWidth = 0.7;
+      ctx.stroke(lines);
+      ctx.fillStyle = lut.dim;
+      ctx.fill(dim);
       ctx.fillStyle = lut.window;
-      ctx.fill();
+      ctx.fill(lit);
     }
 
     // Visible edges, each drawn once.
@@ -471,6 +930,7 @@
 
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawSky(t);
+    drawClouds(t);
     drawRidges();
 
     const r0 = Math.floor((camZ + Z_NEAR) / CELL);
@@ -488,7 +948,9 @@
       }
     }
     for (const r of rowCache.keys()) if (r < r0 - 1) rowCache.delete(r);
-    for (const k of lotCache.keys()) if (k < r0 - 1) lotCache.delete(k);
+    for (const cache of [lotCache, shadeCache, treeCache, houseCache]) {
+      for (const k of cache.keys()) if (k < r0 - 1) cache.delete(k);
+    }
 
     const phase = (t % SCAN_PERIOD) / SCAN_SWEEP;
     const scanZ = reduceMotion.matches || phase > 1 ? -1e9 : camZ + lerp(Z_FAR, 5, phase);
@@ -520,6 +982,9 @@
       ctx.fillStyle = rgba(mix(mix(GROUND, HAZE, fog), SCAN_GLOW, scan * (1 - fog) * 0.6), alpha);
       ctx.fill();
 
+      const relief = (1 - fog) * alpha * nf;
+      drawShade(r0 + i, near, far, jLo, jHi, SHADE_ALPHA * (0.35 + 0.65 * (1 - fog)) * alpha * (0.3 + 0.7 * nf));
+
       const strip = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
       const band = (h) => (h < 0.05 ? 0 : h < 4 ? 1 : h < 11 ? 2 : 3);
       for (let j = jLo; j <= jHi; j++) {
@@ -541,7 +1006,16 @@
         ctx.stroke(strip[b]);
       }
 
+      if (!lowRes) drawContours(hsN, hsF, near, far, jLo, jHi, CONTOUR_ALPHA * relief);
       drawRiverAndTraffic(zNear, zFar, fog, nf, alpha, t);
+      if ((r0 + i) % 9 === 0 && depth > 5) drawBridge(zNear + 0.4, fog, nf, alpha);
+      drawHillRoads(zNear, zFar, fog, nf, alpha);
+      drawTrees(r0 + i, 0.8 * relief);
+      if (depth > 4) {
+        ctx.globalAlpha = alpha;
+        for (const b of rowHouses(r0 + i)) (b.gable ? drawHouse : drawBox)(b, scanAt(b.z0, scanZ));
+        ctx.globalAlpha = 1;
+      }
 
       if (depth > 4) {
         buildings.length = 0;
@@ -596,6 +1070,13 @@
     update();
   }).observe(section);
   document.addEventListener('visibilitychange', update);
+  // Follow the site's light/dark toggle.
+  new MutationObserver(() => {
+    if (isDark() === darkMode) return;
+    darkMode = isDark();
+    applyPalette();
+    resize();
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
   reduceMotion.addEventListener?.('change', update);
   window.addEventListener(
     'pointermove',

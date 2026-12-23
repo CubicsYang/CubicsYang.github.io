@@ -1,0 +1,27 @@
+{{/* Project card for a two-column grid: figure on top, then year and tags, title and summary. */}}
+{{ $item := .item }}
+{{ $image := partial "functions/get_featured_image.html" $item }}
+
+<a href="{{ $item.RelPermalink }}"
+   class="group flex flex-col gap-4 p-4 rounded-2xl bg-white dark:bg-zinc-900 ring-1 ring-zinc-900/5 dark:ring-white/10 shadow-sm
+          hover:shadow-lg hover:ring-primary-500/40 hover:-translate-y-0.5 transition-all duration-200">
+  {{ with $image }}
+  {{ $thumb := .Fit "960x960 webp" }}
+  <div class="relative w-full flex-shrink-0 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-800" style="aspect-ratio: 16 / 9">
+    <img src="{{ $thumb.RelPermalink }}" width="{{ $thumb.Width }}" height="{{ $thumb.Height }}" loading="lazy" decoding="async"
+         class="absolute inset-0 w-full h-full object-contain transition-transform duration-500 group-hover:scale-105"
+         alt="{{ $item.Title | plainify }}">
+  </div>
+  {{ end }}
+  <div class="min-w-0 flex flex-col">
+    <p class="text-xs font-semibold text-primary-600 dark:text-primary-400">
+      {{ $item.Date.Format "2006" }}{{ range first 3 $item.Params.tags }} · {{ . }}{{ end }}
+    </p>
+    <h3 class="mt-1 text-base font-semibold leading-snug text-zinc-900 dark:text-zinc-100 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+      {{ $item.Title }}
+    </h3>
+    <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-300 line-clamp-3">
+      {{ $item.Params.summary | default $item.Summary | plainify | htmlUnescape }}
+    </p>
+  </div>
+</a>

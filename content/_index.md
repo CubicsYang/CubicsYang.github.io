@@ -17,7 +17,7 @@ sections:
       directions:
         - name: 3D Urban Analytics
           icon: building-office-2
-          text: Cities grow upward, yet most urban analysis stays flat. I estimate building heights footprint by footprint, read road slopes from street view imagery, and measure accessibility floor by floor in the *vertical* 15-minute city.
+          text: Cities grow upward, yet most urban analysis stays flat. These works combine multi-source geospatial data and GeoAI to measure the three-dimensional form of cities and to understand how it shapes the way people live and move.
           papers:
             - label: Footprint-level building heights
               venue: SCS 2024
@@ -30,7 +30,7 @@ sections:
               page: publication/journal-article/2025-CITIES
         - name: Geomorphometry
           icon: globe-asia-australia
-          text: I read landforms from DEMs, from single basins to the whole globe, and map how people reshape the land surface, from terraces and check dams on the Loess Plateau to global relief classes, dune fields and alluvial fans.
+          text: The shape of the land records both natural processes and human activity. These works use digital elevation models to describe, classify and map landforms, from local landscapes to the whole globe.
           papers:
             - label: Anthropogenic landforms of the Loess Plateau
               venue: Geomorphology 2025
@@ -40,11 +40,20 @@ sections:
               page: publication/journal-article/2025-ESSD
     design:
       # `hero-terrain` mounts the animated terrain/city background (assets/js/hero-terrain.js)
-      css_class: dark hero-terrain
+      css_class: hero-terrain
       background:
-        color: '#02050e'
+        color: '#e6f2fc'
       spacing:
         padding: ['0', '0', '0', '0']
+  # Education (same list as /experience/; edit `education:` in content/authors/admin/_index.md)
+  - block: resume-experience
+    id: education
+    content:
+      username: admin
+    design:
+      date_format: 'January 2006'
+      spacing:
+        padding: ['4rem', '0', '0', '0']
   - block: collection
     id: papers
     content:
@@ -72,6 +81,7 @@ sections:
           link: Project page →
         - page: publication/journal-article/2025-CITIES
           file: vertical-15min-city-overview.mp4
+          poster: video-cover.jpg
           title: 'The vertical 15-minute city'
           text: Floor-level 15-minute accessibility in high-density cities (Cities 2025).
           link: Paper page →

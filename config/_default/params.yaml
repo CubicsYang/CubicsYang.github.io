@@ -6,7 +6,7 @@
 # Appearance
 appearance:
   mode: system
-  color: emerald
+  color: sky
 
 # SEO
 marketing:
@@ -35,7 +35,7 @@ header:
     show_search: true
     show_theme_chooser: true
     logo:
-      text: "Yang Chen's Homepage"
+      text: ''  # no site title in the navbar
       image: 'media/icon.png'
 # Site footer
 footer:
