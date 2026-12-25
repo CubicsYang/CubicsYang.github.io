@@ -1,0 +1,6 @@
+{{/* Page title and optional one-line introduction, the same on every page.
+     Expects (dict "title" <string> "text" <Markdown string, optional>). */}}
+<header class="site-frame site-page-header">
+  <h1 class="site-title">{{ .title | markdownify | emojify }}</h1>
+  {{ with .text }}<p class="site-lead">{{ . | markdownify | emojify }}</p>{{ end }}
+</header>

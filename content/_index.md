@@ -58,7 +58,9 @@ sections:
     id: papers
     content:
       title: Selected Publications
-      text: "[See all publications →](/publications/)"
+      link:
+        text: All publications
+        url: /publications/
       filters:
         folders:
           - publication
@@ -76,6 +78,7 @@ sections:
       items:
         - page: project/vision2slope
           file: vision2slope-overview.mp4
+          poster: video-cover.jpg
           title: 'Vision2Slope'
           text: Estimating urban road slopes from street view imagery (IJGIS 2026).
           link: Project page →
@@ -92,13 +95,16 @@ sections:
     id: news
     content:
       title: Recent News
-      text: "[See all news →](/post/)"
+      link:
+        text: All news
+        url: /post/
       count: 3
       filters:
         folders:
           - post
     design:
       view: news-list
+      layout: side
       spacing:
         padding: ['2rem', '0', '2rem', '0']
   # Visitor map (layouts/_partials/hbx/blocks/visitor-map/block.html).

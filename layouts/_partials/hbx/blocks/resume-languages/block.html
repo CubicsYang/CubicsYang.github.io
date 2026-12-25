@@ -1,0 +1,18 @@
+{{/* Languages as text: name and level. Overrides the theme's percentage rings.
+     Data lives in `languages:` of the author profile (content/authors/<username>/_index.md). */}}
+{{ $block := .wcBlock }}
+{{ $author := $block.content.username | default "admin" }}
+{{ $person_page := site.GetPage (printf "/authors/%s" $author) }}
+{{ if not $person_page }}{{ errorf "resume-languages: could not find an author page at `/authors/%s`." $author }}{{ end }}
+
+<div class="site-frame site-frame--side">
+  {{ partial "section-header.html" (dict "title" ($block.content.title | default "Languages") "text" $block.content.text) }}
+  <dl class="flex flex-wrap gap-x-12 gap-y-4">
+    {{ range $person_page.Params.languages }}
+    <div>
+      <dt class="font-semibold text-gray-900 dark:text-white">{{ .name }}</dt>
+      <dd class="mt-0.5 text-sm text-gray-600 dark:text-gray-400">{{ .level }}</dd>
+    </div>
+    {{ end }}
+  </dl>
+</div>

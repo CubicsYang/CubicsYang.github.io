@@ -4,8 +4,8 @@
 {{ range $pages }}{{ $years = $years | append (.Date.Format "2006") }}{{ end }}
 {{ $years = $years | uniq }}
 
-<div class="flex flex-col items-center">
-  <div class="mt-12 sm:mt-16 container max-w-3xl w-full" id="pubf">
+<div class="site-frame">
+  <div class="mt-6 w-full" id="pubf">
 
     <div class="pubf-toolbar">
       <div class="pubf-search">
@@ -97,8 +97,6 @@
 </div>
 
 <style>
-  #pubf { padding-inline: 1rem; }
-  @media (min-width: 640px) { #pubf { padding-inline: 0; } }
   .pubf-toolbar {
     display: flex;
     flex-direction: column;
@@ -174,12 +172,15 @@
   }
   .dark .pubf-reset { color: var(--color-primary-400); }
 
-  .pubf-year { margin-top: 1.75rem; }
-  .pubf-year__title {
-    font-size: 1.25rem; font-weight: 700; margin-bottom: 0.75rem;
-    color: rgb(24 24 27);
+  .pubf-year { margin-top: 2rem; }
+  /* Wide screens: the year sits in a left column, like the other section titles. */
+  @media (min-width: 1024px) {
+    .pubf-year { display: grid; grid-template-columns: 14rem minmax(0, 1fr); column-gap: 2.5rem; align-items: start; }
   }
-  .dark .pubf-year__title { color: rgb(244 244 245); }
+  .pubf-year__title {
+    font-family: var(--site-font-title); font-size: 1.5rem; line-height: 1.2; font-weight: 600; margin-bottom: 0.75rem;
+    color: var(--site-accent);
+  }
   .pubf-empty { margin-top: 2rem; color: rgb(113 113 122); }
 
   .pubf-item { display: flex; gap: 1rem; align-items: center; margin-bottom: 1rem; }

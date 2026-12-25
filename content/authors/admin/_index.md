@@ -2,6 +2,9 @@
 # Display name
 title: Yang Chen
 
+# Name in Chinese, shown in brackets after the name on the homepage only
+native_name: 陈阳
+
 # Name pronunciation (optional)
 name_pronunciation: 
 
@@ -129,9 +132,9 @@ skills:
 
 languages:
   - name: Chinese
-    percent: 100
+    level: Native
   - name: English
-    percent: 60
+    level: Professional working proficiency
 
 # Awards.
 #   Add/remove as many awards below as you like.

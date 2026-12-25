@@ -14,7 +14,7 @@
 {{ $avatar := ($person_page.Resources.ByType "image").GetMatch "*avatar*" }}
 
 <div class="bio-hero px-4 sm:px-6 lg:px-8 py-14 md:py-16 lg:py-20">
-  <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
+  <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
 
     {{/* Profile */}}
     <div class="lg:col-span-4 flex flex-col items-center text-center gap-5">
@@ -29,7 +29,7 @@
       {{ end }}
 
       <div class="space-y-2">
-        <h1 class="text-4xl lg:text-5xl font-black text-gray-900 dark:text-white leading-tight">{{ $person_page.Title }}</h1>
+        <h1 class="text-4xl text-gray-900 dark:text-white leading-tight">{{ $person_page.Title }}{{ with $person.native_name }} <span class="whitespace-nowrap">(<span class="site-native-name" lang="zh-Hans">{{ . }}</span>)</span>{{ end }}</h1>
         {{ with $person.role }}
           <p class="text-xl font-semibold text-primary-700 dark:text-primary-300">{{ . | markdownify | emojify }}</p>
         {{ end }}
@@ -63,7 +63,7 @@
 
       {{ with $block.content.button }}
       <a href="{{ .url }}" target="_blank" rel="noopener"
-         class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-semibold shadow-lg shadow-primary-900/20 transition-colors">
+         class="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-semibold shadow-lg shadow-primary-900/20 transition-colors">
         {{ partial "functions/get_icon" (dict "name" "document-arrow-down" "attributes" "class=\"w-5 h-5\"") }}
         {{ .text }}
       </a>

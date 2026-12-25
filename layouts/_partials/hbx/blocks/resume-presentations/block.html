@@ -9,16 +9,13 @@
 {{ with $person_page }}{{ $items = .Params.presentations | default slice }}{{ end }}
 {{ $date_format := $block.design.date_format | default "Jan 2006" }}
 
-<div class="flex flex-col items-center max-w-prose mx-auto gap-3 justify-center px-2">
-  <div class="mb-6 text-3xl font-bold text-gray-900 dark:text-white">
-    {{ $block.content.title | default "Presentations" | markdownify | emojify }}
-  </div>
-  {{ with $block.content.text }}<p class="text-center text-gray-600 dark:text-gray-400">{{ . | markdownify | emojify }}</p>{{ end }}
+<div class="site-frame site-frame--side">
+  {{ partial "section-header.html" (dict "title" ($block.content.title | default "Presentations") "text" $block.content.text) }}
 
   <ol class="w-full list-none p-0 m-0 divide-y divide-gray-200 dark:divide-gray-700 border-y border-gray-200 dark:border-gray-700">
     {{ range sort $items "date" "desc" }}
     <li class="py-4 m-0 flex flex-col sm:flex-row gap-1 sm:gap-6">
-      <div class="sm:w-24 shrink-0 text-sm text-gray-500 dark:text-gray-400 sm:pt-0.5 tabular-nums">
+      <div class="sm:w-24 shrink-0 text-sm site-date sm:pt-0.5">
         {{ (time .date) | time.Format $date_format }}
       </div>
       <div class="min-w-0">

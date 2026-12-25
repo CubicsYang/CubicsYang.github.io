@@ -1,12 +1,7 @@
 {{/* Publications list with client-side search and filters (overrides the theme's paginated list). */}}
 {{ define "main" }}
 
-<div class="max-w-prose mx-auto flex justify-center">
-  <article class="prose prose-slate lg:prose-xl dark:prose-invert">
-    <h1 class="lg:text-6xl">{{ .Title }}</h1>
-    {{ .Content }}
-  </article>
-</div>
+{{ partial "page-header.html" (dict "title" .Title) }}
 
 {{ partial "publication-filter" (dict "pages" .Pages) }}
 

@@ -1,0 +1,106 @@
+/* Site-wide design rules, loaded after the theme (layouts/_partials/hooks/head-end/site-style.html).
+   - Fonts: Inter for text, a serif for page and section titles.
+   - Colour: blue (primary) means "clickable"; ochre (accent) marks time: years and dates.
+   - Layout: every section sits in a 64rem frame; running text stays under about 44rem. */
+
+:root {
+  --site-font-text: "Inter var", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --site-font-title: "Source Serif 4 Variable", Charter, "Bitstream Charter", Cambria, Georgia, serif;
+  --site-accent: #b45309;
+  --site-border: rgb(24 24 27 / 0.1);
+  --site-card-bg: #fff;
+  --site-card-shadow: 0 1px 2px rgb(24 24 27 / 0.05);
+  --site-card-shadow-hover: 0 8px 20px rgb(24 24 27 / 0.1);
+}
+.dark {
+  --site-accent: #e3a15c;
+  --site-border: rgb(255 255 255 / 0.12);
+  --site-card-bg: rgb(24 24 27);
+  --site-card-shadow: none;
+  --site-card-shadow-hover: 0 8px 20px rgb(0 0 0 / 0.4);
+}
+
+html { font-family: var(--site-font-text); }
+
+.site-title,
+.site-heading,
+.bio-hero h1,
+.page-body article h1 {
+  font-family: var(--site-font-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* The title font has no Chinese glyphs: use a matching Chinese serif where the system has one.
+   Songti is light for its weight, so 900 is what sits well beside the 600 of the Latin name. */
+.site-native-name {
+  font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", "PingFang SC", "Microsoft YaHei", serif;
+  font-weight: 900;
+}
+
+/* Time: years and dates */
+.site-date { color: var(--site-accent); font-variant-numeric: tabular-nums; }
+
+/* Frame: 64rem of content plus side padding, on every page and section */
+.site-frame {
+  width: 100%;
+  max-width: 67rem;
+  margin-inline: auto;
+  padding-inline: 1.5rem;
+}
+
+/* Page title */
+.site-page-header { padding-top: 3.5rem; padding-bottom: 2rem; }
+/* Non-landing pages already get a 2.5rem top margin from the theme. */
+.page-body.my-10 > .site-page-header { padding-top: 1rem; }
+.site-title { font-size: 2.25rem; line-height: 1.15; color: rgb(17 24 39); }
+.site-lead { margin-top: 0.75rem; max-width: 44rem; font-size: 1.0625rem; line-height: 1.6; color: rgb(75 85 99); }
+.dark .site-title, .dark .site-heading { color: #fff; }
+.dark .site-lead { color: rgb(209 213 219); }
+
+/* Section title, with an optional link on the right */
+.site-section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+.site-heading { font-size: 1.75rem; line-height: 1.2; color: rgb(17 24 39); }
+.site-section-link { font-size: 0.9375rem; font-weight: 500; color: var(--color-primary-600); }
+.site-section-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.dark .site-section-link { color: var(--color-primary-300); }
+.site-section-text { width: 100%; font-size: 0.9375rem; line-height: 1.5; color: rgb(75 85 99); }
+.dark .site-section-text { color: rgb(161 161 170); }
+
+/* Cards: papers, projects, news, awards and videos share one look */
+.site-card {
+  border-radius: 1rem;
+  border: 1px solid var(--site-border);
+  background: var(--site-card-bg);
+  box-shadow: var(--site-card-shadow);
+}
+a.site-card { transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
+a.site-card:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--color-primary-500) 45%, transparent);
+  box-shadow: var(--site-card-shadow-hover);
+}
+a.site-card:focus-visible { outline: 2px solid var(--color-primary-600); outline-offset: 2px; }
+
+@media (min-width: 1024px) {
+  .site-title { font-size: 2.625rem; }
+  /* Text sections: title in a left column, content beside it */
+  .site-frame--side {
+    display: grid;
+    grid-template-columns: 14rem minmax(0, 44rem);
+    column-gap: 2.5rem;
+    align-items: start;
+  }
+  .site-frame--side > .site-section-header { flex-direction: column; justify-content: flex-start; gap: 0.5rem; margin-bottom: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.site-card, a.site-card:hover { transition: none; transform: none; }
+}

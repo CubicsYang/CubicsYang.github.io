@@ -1,12 +1,13 @@
 {{/* The /publications/ page (linked from the menu): same searchable list as the publication section. */}}
 {{ define "main" }}
 
-<div class="max-w-prose mx-auto flex justify-center">
-  <article class="prose prose-slate lg:prose-xl dark:prose-invert">
-    <h1 class="lg:text-6xl">{{ .Title }}</h1>
-    {{ .Content }}
-  </article>
+{{ partial "page-header.html" (dict "title" .Title) }}
+{{ with .Params.philosophy }}
+<div class="site-frame site-frame--side pb-4">
+  <h2 class="text-sm font-semibold uppercase tracking-[0.08em] whitespace-nowrap text-primary-700 dark:text-primary-300 mb-2 lg:mb-0 lg:pt-1">{{ .title }}</h2>
+  <p class="text-xl font-semibold text-gray-900 dark:text-white leading-snug">{{ .text | markdownify | emojify }}</p>
 </div>
+{{ end }}
 
 {{ with site.GetPage "/publication" }}
   {{ partial "publication-filter" (dict "pages" .Pages) }}

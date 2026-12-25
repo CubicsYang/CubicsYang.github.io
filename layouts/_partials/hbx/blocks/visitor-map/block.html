@@ -8,25 +8,18 @@
 {{ $embed := $block.content.embed | default "" | strings.TrimSpace }}
 
 {{ if or $embed (not hugo.IsProduction) }}
-<div class="visitor-map px-6">
-  {{ with $block.content.title }}
-  <div class="flex flex-col items-center max-w-prose mx-auto gap-3 justify-center">
-    <div class="mb-6 text-3xl font-bold text-gray-900 dark:text-white">
-      {{ . | emojify | $page.RenderString }}
-    </div>
-    {{ with $block.content.text }}<p class="text-center text-gray-600 dark:text-gray-400">{{ . | emojify | $page.RenderString }}</p>{{ end }}
-  </div>
-  {{ end }}
+<div class="visitor-map site-frame site-frame--side">
+  {{ partial "section-header.html" (dict "title" $block.content.title "text" $block.content.text) }}
 
   {{/* No card: the widget sits directly on the section background. */}}
-  <div class="w-full max-w-3xl mx-auto mt-2">
+  <div class="w-full">
     {{ if $embed }}
       {{/* Widgets size themselves to this container's width, so cap it. */}}
-      <div class="visitor-map__widget mx-auto w-full max-w-[16rem] overflow-hidden">
+      <div class="visitor-map__widget mx-auto lg:mx-0 w-full max-w-[16rem] overflow-hidden">
         {{ $embed | safeHTML }}
       </div>
     {{ else }}
-      <p class="text-center text-sm text-gray-500 dark:text-gray-400 py-10">
+      <p class="text-sm text-gray-500 dark:text-gray-400 py-10">
         Visitor map not configured: paste your ClustrMaps / MapMyVisitors embed code into
         <code>content.embed</code> of the <code>visitor-map</code> block in <code>content/_index.md</code>.
         (This hint only shows under <code>hugo server</code>.)

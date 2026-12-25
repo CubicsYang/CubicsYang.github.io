@@ -1,0 +1,9 @@
+{{/* Section title with an optional link and description.
+     Expects (dict "title" <string> "link" (dict "text" "url") "text" <Markdown string>); only `title` is required. */}}
+{{ with .title }}
+<div class="site-section-header">
+  <h2 class="site-heading">{{ . | markdownify | emojify }}</h2>
+  {{ with $.link }}<a class="site-section-link" href="{{ .url | relLangURL }}">{{ .text }} →</a>{{ end }}
+  {{ with $.text }}<p class="site-section-text">{{ . | markdownify | emojify }}</p>{{ end }}
+</div>
+{{ end }}

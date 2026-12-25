@@ -1,0 +1,18 @@
+{{/* News, tag and other list pages: shared page title and a two-column grid of cards
+     (overrides the theme's list; publications have their own layout). */}}
+{{ define "main" }}
+
+{{ partial "page-header.html" (dict "title" .Title "text" .Params.summary) }}
+
+{{ $paginator := .Paginate .Pages.ByDate.Reverse }}
+<div class="site-frame">
+  {{ partial "functions/render_view" (dict "fragment" "start" "page" . "item" . "view" "news-card") }}
+  {{ range $index, $item := $paginator.Pages }}
+    {{ partial "functions/render_view" (dict "page" . "item" . "view" "news-card" "index" $index) }}
+  {{ end }}
+  {{ partial "functions/render_view" (dict "fragment" "end" "page" . "item" . "view" "news-card") }}
+
+  {{ partial "components/paginator" . }}
+</div>
+
+{{ end }}

@@ -1,0 +1,5 @@
+{{/* Page title for landing pages (layouts/_partials/page-header.html).
+     `title` defaults to the page's own title. */}}
+{{ partial "page-header.html" (dict
+  "title" (.wcBlock.content.title | default .wcPage.Title)
+  "text" .wcBlock.content.text) }}

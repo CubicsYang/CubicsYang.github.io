@@ -1,0 +1,26 @@
+{{/* News card for a two-column grid: photo on top, then date and tag, title and summary. */}}
+{{ $item := .item }}
+{{ $image := partial "functions/get_featured_image.html" $item }}
+
+<a href="{{ $item.RelPermalink }}"
+   class="site-card group flex flex-col gap-4 p-4">
+  {{ with $image }}
+  {{ $thumb := .Fill "960x540 Smart webp" }}
+  <div class="relative w-full flex-shrink-0 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-800" style="aspect-ratio: 16 / 9">
+    <img src="{{ $thumb.RelPermalink }}" width="{{ $thumb.Width }}" height="{{ $thumb.Height }}" loading="lazy" decoding="async"
+         class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+         alt="{{ $item.Title | plainify }}">
+  </div>
+  {{ end }}
+  <div class="min-w-0 flex flex-col">
+    <p class="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+      <span class="site-date">{{ $item.Date | time.Format (site.Params.locale.date_format | default "Jan 2, 2006") }}</span>{{ range first 1 $item.Params.tags }} · {{ . }}{{ end }}
+    </p>
+    <h3 class="mt-1 text-base font-semibold leading-snug text-zinc-900 dark:text-zinc-100 group-hover:text-primary-600 dark:group-hover:text-primary-400 transition-colors">
+      {{ $item.Title }}
+    </h3>
+    <p class="mt-2 text-sm text-zinc-600 dark:text-zinc-300 line-clamp-3">
+      {{ $item.Params.summary | default $item.Summary | plainify | htmlUnescape }}
+    </p>
+  </div>
+</a>
