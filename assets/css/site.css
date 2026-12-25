@@ -4,7 +4,7 @@
    - Layout: every section sits in a 64rem frame; running text stays under about 44rem. */
 
 :root {
-  --site-font-text: "Inter var", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  --site-font-text: "Inter Variable", ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   --site-font-title: "Source Serif 4 Variable", Charter, "Bitstream Charter", Cambria, Georgia, serif;
   --site-accent: #b45309;
   --site-border: rgb(24 24 27 / 0.1);

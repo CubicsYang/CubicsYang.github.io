@@ -1,5 +1,9 @@
 {{/* Animated terrain/city background for the homepage hero (see assets/js/hero-terrain.js). */}}
 {{ if .IsHome }}
+{{/* `async` in the head: the animation must not wait for the rest of the page or for third-party scripts. */}}
+{{ $opts := dict "minify" hugo.IsProduction "target" "es2018" }}
+{{ $js := resources.Get "js/hero-terrain.js" | js.Build $opts | fingerprint }}
+<script async fetchpriority="high" src="{{ $js.RelPermalink }}" integrity="{{ $js.Data.Integrity }}"></script>
 <style>
   .hero-terrain {
     --hero-bg: linear-gradient(180deg, #cee6f9 0%, #f0f8fe 45%, #e6f2fc 100%);
@@ -23,7 +27,10 @@
     width: 100%;
     height: 100%;
     display: block;
+    animation: hero-terrain-in 0.5s ease-out;
   }
+  @keyframes hero-terrain-in { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .hero-terrain__canvas { animation: none; } }
   /* Keeps the biography readable over the scene. */
   .hero-terrain__veil {
     position: absolute;

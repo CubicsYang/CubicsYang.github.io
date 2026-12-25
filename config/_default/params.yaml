@@ -55,6 +55,6 @@ locale:
 # Site features
 features:
   math:
-    enable: true
+    enable: false  # KaTeX is about 80 KB; a page that needs formulas can set `math: true` in its front matter
   privacy_pack:
     enable: true

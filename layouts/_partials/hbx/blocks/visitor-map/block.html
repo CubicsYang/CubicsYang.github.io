@@ -15,8 +15,11 @@
   <div class="w-full">
     {{ if $embed }}
       {{/* Widgets size themselves to this container's width, so cap it. */}}
-      <div class="visitor-map__widget mx-auto lg:mx-0 w-full max-w-[16rem] overflow-hidden">
-        {{ $embed | safeHTML }}
+      {{/* The provider can be slow to answer, so its script is made `async`: it no longer holds up the
+           rest of the page. It must still start before the window's `load` event, which the widget
+           waits for, so do not delay it any further. */}}
+      <div class="visitor-map__widget mx-auto lg:mx-0 w-full max-w-[16rem] overflow-hidden" style="min-height: 17.5rem">
+        {{ replace $embed "<script " "<script async fetchpriority=\"low\" " | safeHTML }}
       </div>
     {{ else }}
       <p class="text-sm text-gray-500 dark:text-gray-400 py-10">

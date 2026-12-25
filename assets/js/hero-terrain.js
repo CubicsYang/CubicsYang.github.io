@@ -3,12 +3,14 @@
  * block city along a river, swept periodically by a scan line. The relief is
  * hillshaded and contoured from the same height grid.
  * Plain Canvas 2D, no dependencies. Mounted into `section.hero-terrain`.
+ *
+ * Loaded with `async` from the page head, so it starts as soon as the section has
+ * been parsed (see the end of this file) instead of waiting for the whole page.
+ * On phones it draws one screen height at 30 fps and fades into plain ground below.
  */
-(() => {
+function heroTerrain(section) {
   'use strict';
 
-  const section = document.querySelector('.hero-terrain');
-  if (!section) return;
   const host = section.querySelector('.home-section-bg') || section;
 
   const canvas = document.createElement('canvas');
@@ -16,7 +18,7 @@
   canvas.setAttribute('aria-hidden', 'true');
   const veil = document.createElement('div');
   veil.className = 'hero-terrain__veil';
-  host.append(canvas, veil);
+  host.append(veil); // the canvas joins it once there is something to draw
 
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return;
@@ -400,7 +402,11 @@
   /* ------------------------------------------------------------- Viewport */
 
   let W = 0, H = 0, dpr = 1, f = 1, cx = 0, cy0 = 0, lowRes = false;
-  let skyGrad = null, glowGrad = null;
+  let skyGrad = null, glowGrad = null, fadeGrad = null;
+  let frameMs = 0; // minimum time between frames, 0 = every display frame
+  // Level of detail: strips beyond `batchDepth` are painted in one go; storey lines and
+  // windows appear once a storey is this many pixels tall.
+  let batchDepth = 30, floorLinePx = 2.6, windowPx = 4, contours = true;
   let stars = [];
   const RIDGES = [
     { depth: 190, base: 10, amp: 34, scale: 2.1, seed: 11, line: 0.16 },
@@ -418,17 +424,34 @@
     }
   }
 
+  let sizeKey = '';
   function resize() {
-    W = section.clientWidth;
-    H = section.clientHeight;
-    if (!W || !H) return;
-    dpr = Math.min(window.devicePixelRatio || 1, lowRes ? 1 : 1.5);
-    if (W * H * dpr * dpr > 5e6) dpr = Math.max(1, Math.sqrt(5e6 / (W * H)));
+    const w = section.clientWidth, full = section.clientHeight;
+    if (!w || !full) return;
+    // The part of the section seen first; the scene is framed on it.
+    const view = Math.min(full, Math.max(window.innerHeight || 800, 560));
+    // On phones the section is several screens tall: draw the first one only.
+    const small = w < 768, capped = small && full > view;
+    const h = capped ? view : full;
+    let ratio = Math.min(window.devicePixelRatio || 1, lowRes ? 1 : 1.5);
+    if (w * h * ratio * ratio > 5e6) ratio = Math.max(1, Math.sqrt(5e6 / (w * h)));
+    // The section grows while the page is still being parsed; the canvas often does not.
+    const key = [w, h, ratio, capped, darkMode].join();
+    if (key === sizeKey) return;
+    sizeKey = key;
+    W = w;
+    H = h;
+    dpr = ratio;
+    frameMs = small ? 1000 / (verySlow ? 20 : 30) : 0;
+    batchDepth = small ? 12 : 30;
+    floorLinePx = small ? 4 : 2.6;
+    windowPx = small ? 6 : 4;
+    contours = !small && !lowRes; // too fine to read on a phone
     canvas.width = Math.round(W * dpr);
     canvas.height = Math.round(H * dpr);
+    canvas.style.height = capped ? `${H}px` : '';
+    host.style.background = capped ? rgba(GROUND, 1) : '';
 
-    // Frame the scene on the part of the section seen first.
-    const view = Math.min(H, Math.max(window.innerHeight || 800, 560));
     cy0 = view * 0.44;
     f = Math.max(W * 0.5, view * 0.62);
     cx = W / 2;
@@ -440,6 +463,12 @@
     glowGrad = ctx.createRadialGradient(cx, cy0, 0, cx, cy0, Math.max(W, view) * 0.6);
     glowGrad.addColorStop(0, rgba(GLOW, GLOW_ALPHA));
     glowGrad.addColorStop(1, rgba(GLOW, 0));
+    fadeGrad = null;
+    if (capped) {
+      fadeGrad = ctx.createLinearGradient(0, H * 0.7, 0, H);
+      fadeGrad.addColorStop(0, rgba(GROUND, 0));
+      fadeGrad.addColorStop(1, rgba(GROUND, 1));
+    }
 
     let seed = 7;
     const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -452,7 +481,7 @@
       s: rand() < 0.15 ? 1.6 : 1,
     }));
 
-    if (!running) render(lastT);
+    render(lastT);
   }
 
   /* -------------------------------------------------------------- Render */
@@ -554,7 +583,6 @@
       p.lineTo(PX[near + j + 1], PY[near + j + 1]);
       p.lineTo(PX[far + j + 1], PY[far + j + 1]);
       p.lineTo(PX[far + j], PY[far + j]);
-      p.closePath();
     }
     for (let c = 0; c < SHADES; c++) {
       if (!paths[c]) continue;
@@ -614,7 +642,6 @@
       ctx.lineTo(x, y - hh);
       ctx.lineTo(x - ww * 0.7, y - hh * 0.5);
       ctx.lineTo(x - ww * 0.4, y - hh * 0.5);
-      ctx.closePath();
     }
     ctx.fillStyle = rgba(TREE, a);
     ctx.fill();
@@ -657,35 +684,21 @@
   }
 
   // Gabled house: walls as a box, ridge parallel to the viewer.
-  function drawHouse(b, scan) {
-    drawBox(b, scan);
-    const zMid = (b.z0 + b.z1) / 2, d = zMid - camZ;
-    const fog = fogAt(d), nf = nearFadeAt(d);
-    const eave = 0.05, ridge = b.h + 0.24;
+  function addHouse(b) {
+    addBox(b);
+    const zMid = (b.z0 + b.z1) / 2, eave = 0.05, ridge = b.h + 0.24;
     proj(0, b.x0 - eave, b.h, b.z0 - eave);
     proj(1, b.x1 + eave, b.h, b.z0 - eave);
+    if (Q[2] < -10 || Q[0] > W + 10 || Math.min(Q[1], Q[3]) > H + 60) return;
     proj(2, b.x1 + eave, ridge, zMid);
     proj(3, b.x0 - eave, ridge, zMid);
     proj(4, b.x0 - eave, b.h, b.z1 + eave);
     proj(5, b.x1 + eave, b.h, b.z1 + eave);
-    if (Math.max(Q[0], Q[2]) < -10 || Math.min(Q[0], Q[2]) > W + 10) return;
-    const face = (c) => rgba(mix(GROUND, mix(c, HAZE, fog), nf), 1);
-    const poly = (...v) => {
-      ctx.beginPath();
-      v.forEach((n, m) => (m ? ctx.lineTo(Q[n * 2], Q[n * 2 + 1]) : ctx.moveTo(Q[n * 2], Q[n * 2 + 1])));
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    };
-    ctx.strokeStyle = rgba(EDGE, 0.72 * (1 - fog) * (0.2 + 0.8 * nf));
-    ctx.lineWidth = 1;
-    ctx.fillStyle = face(ROOF);
-    poly(4, 5, 2, 3);
-    ctx.fillStyle = face(FACE_SIDE);
-    if (camX < b.x0) poly(0, 3, 4);
-    if (camX > b.x1) poly(1, 2, 5);
-    ctx.fillStyle = face(ROOF);
-    poly(0, 1, 2, 3);
+    const roof = layer('roof');
+    if (camX < b.x0) addPoly(layer('side'), 0, 3, 4);
+    if (camX > b.x1) addPoly(layer('side'), 1, 5, 2);
+    addPoly(roof, 0, 1, 2, 3);
+    roof.closePath();
   }
 
   // Cable-stayed bridge across the river.
@@ -795,29 +808,103 @@
     if (above) drawRoof(b, scan);
   }
 
+  function addMast(b) {
+    const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
+    proj(0, x, b.roof.h, z);
+    proj(1, x, b.mast, z);
+    const edge = layer('edge');
+    edge.moveTo(Q[0], Q[1]);
+    edge.lineTo(Q[2], Q[3]);
+  }
+
   function drawRoof(b, scan) {
     if (!b.roof) return;
-    if (b.mast) {
-      const x = (b.x0 + b.x1) / 2, z = (b.z0 + b.z1) / 2;
-      const zMid = z - camZ;
-      proj(0, x, b.roof.h, z);
-      proj(1, x, b.mast, z);
-      ctx.beginPath();
-      ctx.moveTo(Q[0], Q[1]);
-      ctx.lineTo(Q[2], Q[3]);
-      ctx.strokeStyle = rgba(EDGE, 0.8 * (1 - fogAt(zMid)) * nearFadeAt(zMid));
-      ctx.lineWidth = 1;
-      ctx.stroke();
-    }
+    if (b.mast) addMast(b);
     drawBox(b.roof, scan);
   }
 
-  function drawBox(b, scan) {
+  // Boxes add their faces to `batch`; `flushBatch` paints them in one go. Away from the
+  // camera a whole strip shares one batch, so hundreds of houses cost a handful of fills.
+  let batch = {};
+  const layer = (name) => (batch[name] ||= new Path2D());
+
+  function flushBatch(zMid, scan) {
+    const fog = fogAt(zMid), nf = nearFadeAt(zMid);
+    const lut = nf < 1 ? nearBuildingColors(fog, nf) : buildingLUT[Math.round(fog * FOG_STEPS)];
+    const { side, top, front, lines, dim, lit, edge, roof } = batch;
+    batch = {};
+    const fill = (path, color) => {
+      if (!path) return;
+      ctx.fillStyle = color;
+      ctx.fill(path);
+    };
+    fill(side, lut.side);
+    fill(top, lut.top);
+    fill(front, lut.front);
+    if (lines) {
+      ctx.strokeStyle = lut.floor;
+      ctx.lineWidth = 0.7;
+      ctx.stroke(lines);
+    }
+    fill(dim, lut.dim);
+    fill(lit, lut.window);
+    if (edge) {
+      ctx.strokeStyle = scan > 0 ? rgba(mix(EDGE, SCAN, scan), Math.max(0.72, scan) * (1 - fog) * nf) : lut.edge;
+      ctx.lineWidth = zMid < 12 ? 1.2 : 1;
+      ctx.stroke(edge);
+    }
+    if (roof) {
+      fill(roof, rgba(mix(GROUND, mix(ROOF, HAZE, fog), nf), 1));
+      ctx.strokeStyle = rgba(EDGE, 0.72 * (1 - fog) * (0.2 + 0.8 * nf));
+      ctx.lineWidth = 1;
+      ctx.stroke(roof);
+    }
+  }
+
+  // Add the polygon through the given corners of Q to a path. Fills close by themselves,
+  // so only a path that is also stroked (the roofs) needs `closePath`.
+  function addPoly(path, a, b, c, d) {
+    path.moveTo(Q[a * 2], Q[a * 2 + 1]);
+    path.lineTo(Q[b * 2], Q[b * 2 + 1]);
+    path.lineTo(Q[c * 2], Q[c * 2 + 1]);
+    if (d !== undefined) path.lineTo(Q[d * 2], Q[d * 2 + 1]);
+  }
+
+  // Storey lines and windows of one wall. Corners: a/c bottom, d/e top, with a-d and c-e vertical.
+  function addWall(b, a, c, d, e, width, salt, floors, tall, floorPx) {
+    const ax = Q[a * 2], ay = Q[a * 2 + 1], bx = Q[c * 2] - ax, by = Q[c * 2 + 1] - ay;
+    const dy = Q[d * 2 + 1] - ay, ey = Q[e * 2 + 1] - Q[c * 2 + 1] - dy;
+    if (Math.abs(bx) < 4) return;
+    const y = (u, v) => ay + by * u + (dy + ey * u) * v;
+    const lines = layer('lines');
+    const cols = Math.max(2, Math.round(width / 0.2));
+    const du = 0.21 / cols, dv = (0.34 * 0.2) / tall;
+    for (let fl = 0; fl < floors; fl++) {
+      const v = (0.19 + fl * 0.34) / tall, vl = v + 0.17 / tall;
+      lines.moveTo(ax, y(0, vl));
+      lines.lineTo(ax + bx, y(1, vl));
+      if (floorPx < windowPx) continue;
+      for (let col = 0; col < cols; col++) {
+        const pick = hash(b.i * 31 + col + salt, b.k * 17 + fl, 9);
+        if (pick > 0.8) continue;
+        const u0 = (col + 0.5) / cols - du, u1 = u0 + 2 * du, x0 = ax + bx * u0, x1 = ax + bx * u1;
+        const p = layer(pick < 0.2 ? 'lit' : 'dim');
+        p.moveTo(x0, y(u0, v - dv));
+        p.lineTo(x1, y(u1, v - dv));
+        p.lineTo(x1, y(u1, v + dv));
+        p.lineTo(x0, y(u0, v + dv));
+      }
+    }
+  }
+
+  function addBox(b) {
     const y0 = b.y0;
-    const depth = proj(0, b.x0, y0, b.z0); // A front-bottom-left
+    proj(0, b.x0, y0, b.z0); // A front-bottom-left
     proj(1, b.x1, y0, b.z0); // B front-bottom-right
     proj(2, b.x0, b.h, b.z0); // C front-top-left
     proj(3, b.x1, b.h, b.z0); // D front-top-right
+    // Sideways or below the canvas: skip before projecting the back.
+    if (Math.min(Q[5], Q[7]) > H + 60 || Math.max(Q[0], Q[2]) < -120 || Math.min(Q[0], Q[2]) > W + 120) return;
     proj(4, b.x0, b.h, b.z1); // E back-top-left
     proj(5, b.x1, b.h, b.z1); // F back-top-right
     proj(6, b.x0, y0, b.z1); // G back-bottom-left
@@ -830,89 +917,66 @@
     }
     if (maxX < -10 || minX > W + 10 || minY > H + 10) return;
 
-    const zMid = (b.z0 + b.z1) / 2 - camZ;
-    const fog = fogAt(zMid);
-    const nf = nearFadeAt(zMid);
-    const lut = nf < 1 ? nearBuildingColors(fog, nf) : buildingLUT[Math.round(fog * FOG_STEPS)];
     const showLeft = camX < b.x0, showRight = camX > b.x1, showTop = CAM_Y > b.h;
-    const quad = (a, c, d, e) => {
-      ctx.beginPath();
-      ctx.moveTo(Q[a * 2], Q[a * 2 + 1]);
-      ctx.lineTo(Q[c * 2], Q[c * 2 + 1]);
-      ctx.lineTo(Q[d * 2], Q[d * 2 + 1]);
-      ctx.lineTo(Q[e * 2], Q[e * 2 + 1]);
-      ctx.closePath();
-      ctx.fill();
-    };
-    ctx.fillStyle = lut.side;
-    if (showLeft) quad(0, 2, 4, 6);
-    if (showRight) quad(1, 3, 5, 7);
-    if (showTop) {
-      ctx.fillStyle = lut.top;
-      quad(2, 3, 5, 4);
-    }
-    ctx.fillStyle = lut.front;
-    quad(0, 1, 3, 2);
+    if (showLeft) addPoly(layer('side'), 0, 2, 4, 6);
+    if (showRight) addPoly(layer('side'), 1, 7, 5, 3);
+    if (showTop && !b.gable) addPoly(layer('top'), 2, 3, 5, 4);
+    addPoly(layer('front'), 0, 1, 3, 2);
 
     // Storey lines and windows on the visible walls of nearby buildings.
     const tall = b.h - y0;
     const floorPx = (Q[1] - Q[5]) / (tall / 0.34);
-    if (floorPx > 2.6 && tall > 0.3) {
+    if (floorPx > floorLinePx && tall > 0.3) {
       const floors = Math.max(1, Math.floor((tall - 0.12) / 0.34));
-      const lit = new Path2D(), dim = new Path2D(), lines = new Path2D();
-      // Wall corners: a/c bottom, d/e top, with a-d and c-e vertical.
-      const wall = (a, c, d, e, width, salt) => {
-        const ax = Q[a * 2], ay = Q[a * 2 + 1], bx = Q[c * 2], by = Q[c * 2 + 1];
-        const dx = Q[d * 2], dy = Q[d * 2 + 1], ex = Q[e * 2], ey = Q[e * 2 + 1];
-        if (Math.abs(bx - ax) < 4) return;
-        const at = (u, v) => [lerp(lerp(ax, bx, u), lerp(dx, ex, u), v), lerp(lerp(ay, by, u), lerp(dy, ey, u), v)];
-        const cols = Math.max(2, Math.round(width / 0.2));
-        const du = 0.21 / cols, dv = (0.34 * 0.2) / tall;
-        for (let fl = 0; fl < floors; fl++) {
-          const v = (0.19 + fl * 0.34) / tall;
-          const l = at(0, v + 0.17 / tall), r = at(1, v + 0.17 / tall);
-          lines.moveTo(l[0], l[1]);
-          lines.lineTo(r[0], r[1]);
-          if (floorPx < 4) continue;
-          for (let col = 0; col < cols; col++) {
-            const pick = hash(b.i * 31 + col + salt, b.k * 17 + fl, 9);
-            if (pick > 0.8) continue;
-            const u = (col + 0.5) / cols;
-            const p = pick < 0.2 ? lit : dim;
-            const p0 = at(u - du, v - dv), p1 = at(u + du, v - dv), p2 = at(u + du, v + dv), p3 = at(u - du, v + dv);
-            p.moveTo(p0[0], p0[1]);
-            p.lineTo(p1[0], p1[1]);
-            p.lineTo(p2[0], p2[1]);
-            p.lineTo(p3[0], p3[1]);
-            p.closePath();
-          }
-        }
-      };
-      wall(0, 1, 2, 3, b.x1 - b.x0, 0);
-      if (showLeft) wall(6, 0, 4, 2, b.z1 - b.z0, 101);
-      if (showRight) wall(1, 7, 3, 5, b.z1 - b.z0, 211);
-      ctx.strokeStyle = lut.floor;
-      ctx.lineWidth = 0.7;
-      ctx.stroke(lines);
-      ctx.fillStyle = lut.dim;
-      ctx.fill(dim);
-      ctx.fillStyle = lut.window;
-      ctx.fill(lit);
+      addWall(b, 0, 1, 2, 3, b.x1 - b.x0, 0, floors, tall, floorPx);
+      if (showLeft) addWall(b, 6, 0, 4, 2, b.z1 - b.z0, 101, floors, tall, floorPx);
+      if (showRight) addWall(b, 1, 7, 3, 5, b.z1 - b.z0, 211, floors, tall, floorPx);
     }
 
     // Visible edges, each drawn once.
+    const edge = layer('edge');
     const seg = (a, c) => {
-      ctx.moveTo(Q[a * 2], Q[a * 2 + 1]);
-      ctx.lineTo(Q[c * 2], Q[c * 2 + 1]);
+      edge.moveTo(Q[a * 2], Q[a * 2 + 1]);
+      edge.lineTo(Q[c * 2], Q[c * 2 + 1]);
     };
-    ctx.beginPath();
     seg(0, 1); seg(1, 3); seg(3, 2); seg(2, 0);
     if (showTop) { seg(2, 4); seg(4, 5); seg(5, 3); }
     if (showLeft) { seg(0, 6); seg(6, 4); if (!showTop) seg(2, 4); }
     if (showRight) { seg(1, 7); seg(7, 5); if (!showTop) seg(3, 5); }
-    ctx.strokeStyle = scan > 0 ? rgba(mix(EDGE, SCAN, scan), Math.max(0.72, scan) * (1 - fog) * nf) : lut.edge;
-    ctx.lineWidth = depth < 12 ? 1.2 : 1;
-    ctx.stroke();
+  }
+
+  function drawBox(b, scan) {
+    addBox(b);
+    flushBatch((b.z0 + b.z1) / 2 - camZ, scan);
+  }
+
+  // Houses and buildings of one strip, the ones nearest the camera axis last.
+  const buildings = [];
+  function drawStripBuildings(r, depth, alpha, scanZ) {
+    if (depth <= 4) return;
+    ctx.globalAlpha = alpha;
+    const zMid = (r + 0.5) * CELL, scan = scanAt(zMid - 0.4, scanZ);
+    if (depth > batchDepth) {
+      for (const b of rowHouses(r)) if (b.gable) addHouse(b); else addBox(b);
+      flushBatch(zMid - camZ, scan);
+      for (const b of lotRow(r)) {
+        addBox(b);
+        if (b.roof) addBox(b.roof);
+        if (b.mast) addMast(b);
+      }
+      flushBatch(zMid - camZ, scan);
+      ctx.globalAlpha = 1;
+      return;
+    }
+    for (const b of rowHouses(r)) {
+      if (b.gable) addHouse(b); else addBox(b);
+      flushBatch((b.z0 + b.z1) / 2 - camZ, scanAt(b.z0, scanZ));
+    }
+    buildings.length = 0;
+    for (const b of lotRow(r)) buildings.push(b);
+    buildings.sort((a, c) => Math.abs(c.x0 + c.x1 - 2 * camX) - Math.abs(a.x0 + a.x1 - 2 * camX));
+    for (const b of buildings) drawBuilding(b, scanAt(b.z0, scanZ));
+    ctx.globalAlpha = 1;
   }
 
   function render(t) {
@@ -955,8 +1019,6 @@
     const phase = (t % SCAN_PERIOD) / SCAN_SWEEP;
     const scanZ = reduceMotion.matches || phase > 1 ? -1e9 : camZ + lerp(Z_FAR, 5, phase);
 
-    const buildings = [];
-
     // Paint strips far to near: each strip's fill hides what lies behind it.
     for (let i = nRows - 2; i >= 0; i--) {
       const zNear = (r0 + i) * CELL, zFar = zNear + CELL;
@@ -972,6 +1034,14 @@
       let jLo = 0, jHi = NCOL;
       while (jLo < NCOL - 1 && PX[near + jLo + 1] < -40 && PX[far + jLo + 1] < -40) jLo++;
       while (jHi > jLo + 1 && PX[near + jHi - 1] > W + 40 && PX[far + jHi - 1] > W + 40) jHi--;
+
+      // Strips wholly below the canvas: only their buildings can still reach into view.
+      let top = Infinity;
+      for (let j = jLo; j <= jHi; j++) top = Math.min(top, PY[far + j], PY[near + j]);
+      if (top > H + 4) {
+        drawStripBuildings(r0 + i, depth, alpha, scanZ);
+        continue;
+      }
 
       ctx.beginPath();
       ctx.moveTo(PX[far + jLo], PY[far + jLo]);
@@ -1006,27 +1076,17 @@
         ctx.stroke(strip[b]);
       }
 
-      if (!lowRes) drawContours(hsN, hsF, near, far, jLo, jHi, CONTOUR_ALPHA * relief);
+      if (contours) drawContours(hsN, hsF, near, far, jLo, jHi, CONTOUR_ALPHA * relief);
       drawRiverAndTraffic(zNear, zFar, fog, nf, alpha, t);
       if ((r0 + i) % 9 === 0 && depth > 5) drawBridge(zNear + 0.4, fog, nf, alpha);
       drawHillRoads(zNear, zFar, fog, nf, alpha);
       drawTrees(r0 + i, 0.8 * relief);
-      if (depth > 4) {
-        ctx.globalAlpha = alpha;
-        for (const b of rowHouses(r0 + i)) (b.gable ? drawHouse : drawBox)(b, scanAt(b.z0, scanZ));
-        ctx.globalAlpha = 1;
-      }
+      drawStripBuildings(r0 + i, depth, alpha, scanZ);
+    }
 
-      if (depth > 4) {
-        buildings.length = 0;
-        for (const b of lotRow(r0 + i)) buildings.push(b);
-        buildings.sort((a, c) => Math.abs(c.x0 + c.x1 - 2 * camX) - Math.abs(a.x0 + a.x1 - 2 * camX));
-        ctx.globalAlpha = alpha;
-        for (const b of buildings) {
-          drawBuilding(b, scanAt(b.z0, scanZ));
-        }
-        ctx.globalAlpha = 1;
-      }
+    if (fadeGrad) {
+      ctx.fillStyle = fadeGrad;
+      ctx.fillRect(0, H * 0.7, W, H * 0.3 + 1);
     }
   }
 
@@ -1034,22 +1094,29 @@
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let running = false, visible = true, raf = 0, lastT = 30, lastNow = 0;
-  let sampleFrames = 0, sampleTime = 0;
+  let sampleFrames = 0, sampleTime = 0, verySlow = false;
 
   function tick(now) {
+    raf = requestAnimationFrame(tick);
+    if (frameMs && now - lastNow < frameMs - 4) return;
     const dt = Math.min(0.1, (now - lastNow) / 1000 || 0);
     lastNow = now;
     lastT += dt;
-    // Slow device: drop to 1x resolution once, after a short warm-up sample.
-    if (!lowRes && dpr > 1 && ++sampleFrames > 30) {
-      sampleTime += dt;
-      if (sampleFrames === 150 && sampleTime / 120 > 1 / 40) {
-        lowRes = true;
-        resize();
+    // Slow device: drop to 1x resolution, then (on phones) to a lower frame rate,
+    // each after a short sample.
+    if (!lowRes ? dpr > 1 : frameMs && !verySlow) {
+      const warmup = frameMs ? 15 : 30, last = frameMs ? 60 : 150;
+      if (++sampleFrames > warmup) sampleTime += dt;
+      if (sampleFrames === last) {
+        if (sampleTime / (last - warmup) > (1.35 * (frameMs || 1000 / 54)) / 1000) {
+          if (lowRes) verySlow = true; else lowRes = true;
+          sampleFrames = sampleTime = 0;
+          sizeKey = '';
+          resize();
+        }
       }
     }
     render(lastT);
-    raf = requestAnimationFrame(tick);
   }
   function update() {
     const should = visible && !document.hidden && !reduceMotion.matches;
@@ -1064,29 +1131,63 @@
     if (!running) render(lastT);
   }
 
-  new ResizeObserver(resize).observe(section);
-  new IntersectionObserver((entries) => {
-    visible = entries[0].isIntersecting;
-    update();
-  }).observe(section);
-  document.addEventListener('visibilitychange', update);
-  // Follow the site's light/dark toggle.
-  new MutationObserver(() => {
-    if (isDark() === darkMode) return;
-    darkMode = isDark();
-    applyPalette();
-    resize();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-  reduceMotion.addEventListener?.('change', update);
-  window.addEventListener(
-    'pointermove',
-    (e) => {
-      mouseX = e.clientX / window.innerWidth - 0.5;
-      mouseY = e.clientY / window.innerHeight - 0.5;
-    },
-    { passive: true },
-  );
+  function start() {
+    veil.before(canvas);
+    new ResizeObserver(resize).observe(section);
+    new IntersectionObserver((entries) => {
+      visible = entries[entries.length - 1].isIntersecting;
+      update();
+    }).observe(canvas);
+    document.addEventListener('visibilitychange', update);
+    // Follow the site's light/dark toggle.
+    new MutationObserver(() => {
+      if (isDark() === darkMode) return;
+      darkMode = isDark();
+      applyPalette();
+      resize();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    reduceMotion.addEventListener?.('change', update);
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        mouseX = e.clientX / window.innerWidth - 0.5;
+        mouseY = e.clientY / window.innerHeight - 0.5;
+      },
+      { passive: true },
+    );
 
-  resize();
-  update();
+    resize();
+    update();
+  }
+
+  // Build the rows for the first frame in short slices, so the page stays responsive meanwhile.
+  camZ = 40 + lastT * SPEED;
+  const lastRow = Math.ceil((camZ + Z_FAR) / CELL) + 1;
+  (function warmUp(r) {
+    const until = performance.now() + 10;
+    while (r <= lastRow && performance.now() < until) {
+      rowShade(r);
+      rowTrees(r); // includes the houses
+      lotRow(r);
+      r++;
+    }
+    if (r <= lastRow) setTimeout(warmUp, 0, r); else start();
+  })(Math.floor((camZ + Z_NEAR) / CELL));
+}
+
+// Mount once the section's content exists, which may be before the page has finished loading.
+(() => {
+  const mount = () => {
+    const section = document.querySelector('.hero-terrain');
+    // A following sibling means the section itself is complete.
+    if (!section || (document.readyState === 'loading' && !section.nextElementSibling)) return false;
+    heroTerrain(section);
+    return true;
+  };
+  if (mount() || document.readyState !== 'loading') return;
+  const observer = new MutationObserver(() => {
+    if (mount()) observer.disconnect();
+  });
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => observer.disconnect());
 })();

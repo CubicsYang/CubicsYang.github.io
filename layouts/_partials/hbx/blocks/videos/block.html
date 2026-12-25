@@ -6,6 +6,7 @@
        title   : optional caption title (defaults to the page's title)
        text    : optional one-line description
        link    : optional label for a link to the page (e.g. "Project page →")
+     Nothing is downloaded before the visitor presses play, so the videos do not slow the page down.
      One video is shown on its own; two or more are laid out in a grid. */}}
 
 {{ $page := .wcPage }}
@@ -27,7 +28,7 @@
       {{ if $video }}
       <figure class="m-0">
         <div class="site-card overflow-hidden" style="background: #000">
-          <video class="block w-full aspect-video" controls preload="metadata" playsinline
+          <video class="block w-full aspect-video" controls preload="none" playsinline
                  {{ with $poster }}poster="{{ (.Fit "1280x1280 webp").RelPermalink }}"{{ end }}>
             <source src="{{ $video.RelPermalink }}" type="{{ $video.MediaType.Type }}">
           </video>

@@ -1,15 +1,20 @@
-{{/* Site-wide design rules (assets/css/site.css) and the title font, loaded after the theme's CSS.
-     Font: Source Serif 4 by Adobe (SIL Open Font License 1.1), variable weight, Latin subset, from Fontsource.
-     It is served from this site, so visitors do not depend on Google Fonts. */}}
-{{ with resources.Get "fonts/source-serif-4-latin-wght-normal.woff2" }}
-<link rel="preload" href="{{ .RelPermalink }}" as="font" type="font/woff2" crossorigin>
+{{/* Site-wide design rules (assets/css/site.css) and fonts, loaded after the theme's CSS.
+     Text: Inter. Titles: Source Serif 4 by Adobe. Both are variable-weight Latin subsets from Fontsource
+     (SIL Open Font License 1.1), served from this site so visitors do not depend on Google Fonts.
+     The theme also declares its own full Inter ("Inter var", 318 KB); nothing uses it, so it is never downloaded. */}}
+{{ $fonts := slice
+  (dict "family" "Inter Variable" "file" "inter-latin-wght-normal.woff2" "weight" "100 900")
+  (dict "family" "Source Serif 4 Variable" "file" "source-serif-4-latin-wght-normal.woff2" "weight" "200 900") }}
+{{ range $fonts }}
+{{ $font := resources.Get (printf "fonts/%s" .file) }}
+<link rel="preload" href="{{ $font.RelPermalink }}" as="font" type="font/woff2" crossorigin>
 <style>
   @font-face {
-    font-family: 'Source Serif 4 Variable';
+    font-family: '{{ .family }}';
     font-style: normal;
-    font-weight: 200 900;
+    font-weight: {{ .weight }};
     font-display: swap;
-    src: url({{ .RelPermalink }}) format('woff2');
+    src: url({{ $font.RelPermalink }}) format('woff2');
   }
 </style>
 {{ end }}
